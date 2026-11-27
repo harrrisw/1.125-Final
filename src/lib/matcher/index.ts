@@ -7,7 +7,7 @@ import { rerank, type Pick } from "@/lib/matcher/rerank";
 import { rank, type RankerVariant } from "@/lib/matcher/score";
 import { withVisits } from "@/lib/matcher/visit";
 import { loadState } from "@/lib/memory/state";
-import { currentVariant, logRecEvents } from "@/lib/telemetry";
+import { logRecEvents, variantFor } from "@/lib/telemetry";
 
 /**
  * The matcher, end to end:
@@ -47,7 +47,7 @@ export async function findPicks(
   input: FindPicksInput,
 ): Promise<FindPicksResult> {
   const now = input.now ?? new Date();
-  const variant = input.variant ?? currentVariant();
+  const variant = input.variant ?? variantFor(userId);
 
   const state = await loadState(db, userId, now);
   const window = resolveWindow({ from: input.from, to: input.to }, now, state?.timeBudgetMinutes ?? null);

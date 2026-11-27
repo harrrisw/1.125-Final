@@ -40,6 +40,7 @@ The agent's tools write a *draft* to `pending_actions`. Only a signed-in person 
 - **Profiles** (`/profile` to edit, `/people/[id]` to view) show a name, area, short bio, hobbies, "likes to", and a current mood that fades after 12 hours. Nothing is copied from private memory: the editor only offers remembered interests and your chat mood as one-tap suggestions. Profile text is public, so the server moderates it and writes it with the service role; migration 0003 removes the client's own update policy so moderation cannot be skipped.
 - **Direct messages** (`/messages`) are one conversation per pair, readable only by the two people. Start one with Message on someone's profile. Messages are moderated for harassment, sexual content, pressure to meet somewhere private, illegal activity and spam; unlike public text, sharing your own number is allowed. A block in either direction hides the conversation, the profile and each other's posts, and stops new messages; Report sends a note (with the message it is about) to the `reports` table.
 - Chats refresh by polling every few seconds while the tab is visible (`src/components/auto-refresh.tsx`). Supabase Realtime can replace it later.
+- **Did it happen?** From an hour to a week after a plan that someone joined, each of its members sees one question at the top of Chat and the board: "I went", "It happened, I didn't go" or "It didn't happen". The answer is private and only counted in the pilot report. It needs migration 0005; without it, nothing is shown.
 
 ## One chat turn
 
@@ -58,6 +59,8 @@ The agent's tools write a *draft* to `pending_actions`. Only a signed-in person 
 | `supabase/migrations/0002_itineraries.sql` | Saved plans (private itineraries with ordered stops), and street addresses for the matcher's candidates |
 | `supabase/migrations/0003_social.sql` | Profile fields, direct messages (`dm_threads`, `dm_messages`, the `dm_inbox` view, `send_direct_message`), and reports on a message |
 | `supabase/migrations/0004_venue_details.sql` | Opening hours, when they were checked, a caveat, and whether a place is closed; the matcher's candidates leave closed places out |
+| `supabase/migrations/0005_pilot.sql` | The pilot's "Did it happen?" answers (`outing_checkins`, `record_outing_checkin`, `pending_checkins`) |
+| `docs/pilot.md` | The pilot plan: participants, dates, the definitions every number uses, the memory comparison, safety and stopping |
 | `src/lib/agent/` | System prompt, the five agent tools, the turn runner |
 | `src/lib/understand/` | Extraction schema and call |
 | `src/lib/memory/` | Long-term profile and current state |
@@ -83,7 +86,7 @@ You need Node.js 22 or newer.
 npm install
 ```
 
-1. Create a project at [supabase.com](https://supabase.com). In the SQL editor, run the contents of `supabase/migrations/0001_init.sql`, then `0002_itineraries.sql`, then `0003_social.sql`, then `0004_venue_details.sql` (0002 to 0004 are safe to run again if interrupted). After 0004, run `npm run seed` again so the sample places get their hours. Each should end with "Success. No rows returned". If the editor warns about a destructive operation (the files drop and recreate their own policies), confirm with "Run this query"; otherwise nothing is applied.
+1. Create a project at [supabase.com](https://supabase.com). In the SQL editor, run the contents of `supabase/migrations/0001_init.sql`, then `0002_itineraries.sql`, then `0003_social.sql`, then `0004_venue_details.sql`, then `0005_pilot.sql` (0002 to 0005 are safe to run again if interrupted). After 0004, run `npm run seed` again so the sample places get their hours. Each should end with "Success. No rows returned". If the editor warns about a destructive operation (the files drop and recreate their own policies), confirm with "Run this query"; otherwise nothing is applied.
 2. In Supabase, under Authentication > URL Configuration, set the Site URL to `http://localhost:3000` and add `http://localhost:3000/auth/confirm` as a redirect URL.
 
    Sign-in is by school email and password. Two things to know while testing:
@@ -154,6 +157,7 @@ Every chat, extraction, re-rank and moderation call runs on the key in `ANTHROPI
 | `npm run check:llm` | Check the Claude key, endpoint and models by making each kind of call the app uses |
 | `npm run set-password` | Give an existing account a password (for accounts made with an emailed link) |
 | `npm run eval:ranking` | Offline comparison, top-3: the app's ranking vs no memory, profile only, and nearest first, after the hours and travel checks |
+| `npm run pilot:report -- --from YYYY-MM-DD --to YYYY-MM-DD` | The pilot's numbers as `docs/pilot.md` defines them (counts only, no personal data) |
 | `npm run eval:extraction` | Memory-accuracy eval. Calls the Claude API once per labelled item |
 
 ## How the success criteria are measured
@@ -162,10 +166,11 @@ Every chat, extraction, re-rank and moderation call runs on the key in `ANTHROPI
 | --- | --- |
 | Memory accuracy >= 85% | `evals/extraction` against labelled chats; in the pilot, the `memory_feedback` table (confirmed, corrected, rejected) |
 | +20% top-3 hit rate, mood + profile vs profile-only | `evals/ranking`; in the pilot, `rec_events` grouped by `ranker_variant` (set `OFFHOURS_RANKER_VARIANT`) |
-| Does memory improve the choices? | `evals/ranking` compares the app's ranking with `no_memory` (mood and company only) and with nearest-first; in the pilot, `OFFHOURS_RANKER_VARIANT=no_memory` ranks and re-ranks without long-term memory, and `rec_events` records which version made each pick. The variant is one switch for everyone today, so comparing them in the pilot means splitting it into periods or assigning people at random |
+| Does memory improve the choices? | `evals/ranking` compares the app's ranking with `no_memory` (mood and company only) and with nearest-first. In the pilot, `OFFHOURS_RANKER_VARIANT=split` gives each person `mood_profile` or `no_memory` at random, `rec_events` records which version made each pick, and `npm run pilot:report` gives the top-3 hit rate per version |
 | Picks you can actually go to | `npm run eval:ranking` counts picks that would have been closed, dark or out of reach at the scenario's time without the checks in `src/lib/matcher/visit.ts`; `tests/visit.test.ts` covers the rules |
 | 0 unintended posts | Enforced by the schema and checked by `tests/db/schema.test.ts` and `tests/gate.test.ts`; in the pilot, every post has a `created_from_action` you can audit |
-| Pilot join rate >= 30% | `rec_events` rows with `event = 'join'`, per user. Only joining someone else's post is logged; hosting a plan is not |
+| Pilot join rate >= 30% | `npm run pilot:report`: active participants who joined a plan posted by someone else ÷ active participants, as defined in `docs/pilot.md` |
+| Outings that happen | The "Did it happen?" prompt (`outing_checkins`, migration 0005); `npm run pilot:report` counts successful outings as `docs/pilot.md` defines them |
 
 ## What is verified
 
@@ -234,6 +239,26 @@ Run on this machine when the scaffold was written:
   | | Being blocked | Does not reveal who blocked you |
 
   Each of the three fixes was checked by undoing it: its test then fails. Not covered: two separate server processes confirming at the same instant (PGlite runs one statement at a time; the database's single `update ... where status = 'proposed'` is what guards this in production), and the same person confirming two join drafts for one plan at the same instant (the join-rate check reads membership just before publishing, so that pair could still count twice).
+
+- Pilot measurement (2026-11-26):
+  - `docs/pilot.md` fixes the definitions in advance. `tests/pilot.test.ts` checks each one on hand-made data:
+    - who counts as active;
+    - the join rate leaving out hosting and accounts on the exclusion list;
+    - successful and cancelled outings;
+    - a hit needing the same person within 24 hours;
+    - memory kept;
+    - small-number intervals.
+
+    The same file checks that `split` assigns people evenly and stably.
+  - `tests/db/pilot.test.ts` runs the "Did it happen?" endpoint against the real 0005 rules as separate accounts:
+    - not before the start;
+    - members only;
+    - one changeable answer each, private to its author;
+    - no direct writes;
+    - not for plans nobody joined, or over a week old.
+
+    It also checks that taps on a pick's links are logged with the person's version.
+  - Not yet run: 0005 on the live project, the prompt in a browser, and `npm run pilot:report` against live data.
 
 - Recommendation quality (2026-11-26):
   - Opening hours for the 17 sample places were checked against each venue's own site where it publishes them (museums, library, bookstore, bowling, cemetery, the state and city parks' dawn-to-dusk rules). Four are marked as estimates or unconfirmed in `hoursNote`: Chinatown restaurants, Brattle screenings, Club Passim shows, and the library's Sunday hours.

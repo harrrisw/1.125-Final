@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { CheckinPrompt } from "@/components/checkin-prompt";
 import { FilterBar } from "@/components/filter-bar";
 import { JoinButton } from "@/components/join-button";
 import { PostComposer, type ComposerActivity } from "@/components/post-composer";
@@ -9,6 +10,7 @@ import { getPageSession } from "@/lib/auth";
 import { listBoard, type BoardPost } from "@/lib/board";
 import { filterBoard } from "@/lib/explore";
 import { formatWhen } from "@/lib/format";
+import { pendingCheckins } from "@/lib/pilot";
 import { localToday, resolveWhen } from "@/lib/when";
 
 const TYPES = [
@@ -62,12 +64,13 @@ async function Board({ searchParams }: Pick<PageProps<"/board">, "searchParams">
     activity = data ? { id: data.id as string, title: data.title as string, area: (data.area as string | null) ?? null } : null;
   }
 
-  const all = await listBoard(session.db, 100);
+  const [all, checkins] = await Promise.all([listBoard(session.db, 100), pendingCheckins(session.db)]);
   const { posts, keywordMatched } = filterBoard(all, { type, q: values.q, window }, now);
   const filtered = posts.length !== all.length;
 
   return (
     <div className="flex flex-col gap-4">
+      <CheckinPrompt items={checkins} />
       <PostComposer activity={activity} />
       <FilterBar basePath="/board" values={values} types={TYPES} today={localToday(now)} />
 

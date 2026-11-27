@@ -118,6 +118,31 @@ function Noted({ card }: { card: NotedCard }) {
 const LINK = "font-medium text-accent underline-offset-2 hover:underline";
 
 /**
+ * Records that a pick's link was tapped, for the pilot's top-3 hit rate.
+ * Sent as the link opens, without waiting, and never in the way if it fails.
+ */
+function logTap(card: PickCard) {
+  const body = JSON.stringify(
+    card.kind === "open_plan"
+      ? { event: "click", postId: card.candidateId }
+      : { event: "click", activityId: card.candidateId },
+  );
+  try {
+    const sent = navigator.sendBeacon?.("/api/rec-events", new Blob([body], { type: "application/json" }));
+    if (!sent) {
+      void fetch("/api/rec-events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+        keepalive: true,
+      }).catch(() => {});
+    }
+  } catch {
+    // Telemetry never gets in the way of opening a link.
+  }
+}
+
+/**
  * One idea. Every pick links somewhere: the venue's website when the catalog
  * has one, always a map, and for an open plan its page on the board.
  */
@@ -147,15 +172,15 @@ function Pick({ card, number }: { card: PickCard; number: number }) {
           {checked && <p className="text-xs text-muted">{checked}</p>}
           <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {card.url && (
-              <a href={card.url} target="_blank" rel="noopener noreferrer" className={LINK}>
+              <a href={card.url} target="_blank" rel="noopener noreferrer" className={LINK} onClick={() => logTap(card)}>
                 Website
               </a>
             )}
-            <a href={mapsUrl(card)} target="_blank" rel="noopener noreferrer" className={LINK}>
+            <a href={mapsUrl(card)} target="_blank" rel="noopener noreferrer" className={LINK} onClick={() => logTap(card)}>
               Open in Google Maps
             </a>
             {card.kind === "open_plan" && (
-              <Link href={`/plans/${card.candidateId}`} className={LINK}>
+              <Link href={`/plans/${card.candidateId}`} className={LINK} onClick={() => logTap(card)}>
                 See the plan
               </Link>
             )}

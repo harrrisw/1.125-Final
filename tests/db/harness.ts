@@ -20,6 +20,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 const read = (relative: string) =>
   readFileSync(fileURLToPath(new URL(relative, import.meta.url)), "utf8");
 
+/** Runs one migration file again, to check it is safe to re-run. */
+export async function runMigration(db: PGlite, file: string): Promise<void> {
+  await db.exec(read(`../../supabase/migrations/${file}`));
+}
+
 export async function createDatabase(): Promise<PGlite> {
   const db = new PGlite({ extensions: { vector } });
   await db.exec(read("./supabase-stub.sql"));
@@ -28,6 +33,7 @@ export async function createDatabase(): Promise<PGlite> {
     "0002_itineraries.sql",
     "0003_social.sql",
     "0004_venue_details.sql",
+    "0005_pilot.sql",
   ]) {
     await db.exec(read(`../../supabase/migrations/${migration}`));
   }
@@ -206,6 +212,21 @@ class Query implements PromiseLike<Result> {
   }
 }
 
+/** Whether a public function returns a set of rows, which Supabase hands back as an array. */
+const returnsSet = new WeakMap<PGlite, Map<string, boolean>>();
+async function isSetReturning(db: PGlite, fn: string): Promise<boolean> {
+  const known = returnsSet.get(db) ?? new Map<string, boolean>();
+  returnsSet.set(db, known);
+  if (!known.has(fn)) {
+    const res = await db.query<{ proretset: boolean }>(
+      "select p.proretset from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = $1 limit 1",
+      [fn],
+    );
+    known.set(fn, res.rows[0]?.proretset ?? false);
+  }
+  return known.get(fn) as boolean;
+}
+
 export function fakeSupabase(db: PGlite, opts: ClientOptions): SupabaseClient {
   const client = {
     from: (table: string) => ({
@@ -225,12 +246,12 @@ export function fakeSupabase(db: PGlite, opts: ClientOptions): SupabaseClient {
       const keys = Object.keys(args);
       const named = keys.map((k, i) => `${k} => $${i + 1}`).join(", ");
       try {
-        const rows = await run(
-          db,
-          opts,
-          `select to_jsonb(public.${fn}(${named})) as r`,
-          keys.map((k) => toParam(args[k])),
-        );
+        const params = keys.map((k) => toParam(args[k]));
+        if (await isSetReturning(db, fn)) {
+          const rows = await run(db, opts, `select to_jsonb(t) as r from public.${fn}(${named}) as t`, params);
+          return { data: rows.map((row) => row.r), error: null };
+        }
+        const rows = await run(db, opts, `select to_jsonb(public.${fn}(${named})) as r`, params);
         return { data: rows[0]?.r ?? null, error: null };
       } catch (err) {
         return { data: null, error: toError(err) };

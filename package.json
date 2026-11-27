@@ -13,7 +13,8 @@
     "check:llm": "tsx --env-file=.env.local scripts/check-llm.ts",
     "set-password": "tsx --env-file=.env.local scripts/set-password.ts",
     "eval:ranking": "tsx evals/ranking/run.ts",
-    "eval:extraction": "tsx --env-file=.env.local evals/extraction/run.ts"
+    "eval:extraction": "tsx --env-file=.env.local evals/extraction/run.ts",
+    "pilot:report": "tsx --env-file=.env.local scripts/pilot-report.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
