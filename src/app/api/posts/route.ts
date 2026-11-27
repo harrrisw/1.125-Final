@@ -2,15 +2,13 @@ import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { createAdminClient } from "@/lib/db/admin";
 import { confirmAndExecute } from "@/lib/gate/execute";
-import { PostMoodPayload, PostPlanPayload } from "@/lib/gate/actions";
+import { PostMoodPayload, PostPlanPayload, planTimeProblem } from "@/lib/gate/actions";
 import { proposeAction } from "@/lib/gate/propose";
 
 const Body = z.discriminatedUnion("type", [
   z.object({ type: z.literal("post_mood"), payload: PostMoodPayload }),
   z.object({ type: z.literal("post_plan"), payload: PostPlanPayload }),
 ]);
-
-const MAX_DAYS_AHEAD = 30;
 
 /**
  * Posting a mood or plan straight from the board. The person wrote the text
@@ -38,13 +36,9 @@ export async function POST(request: Request) {
   }
 
   if (parsed.data.type === "post_plan") {
-    const startsAt = new Date(parsed.data.payload.starts_at).getTime();
-    if (startsAt < Date.now() - 5 * 60_000) {
-      return Response.json({ ok: false, reason: "That time has already passed." }, { status: 400 });
-    }
-    if (startsAt > Date.now() + MAX_DAYS_AHEAD * 86_400_000) {
-      return Response.json({ ok: false, reason: `Plans can be up to ${MAX_DAYS_AHEAD} days ahead.` }, { status: 400 });
-    }
+    // Refuse before a draft exists, so a typo does not leave a failed draft behind.
+    const problem = planTimeProblem(parsed.data.payload.starts_at);
+    if (problem) return Response.json({ ok: false, reason: problem }, { status: 400 });
   }
 
   const action = await proposeAction(session.db, {

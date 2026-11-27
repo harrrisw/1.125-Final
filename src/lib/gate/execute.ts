@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   PUBLIC_ACTION_TYPES,
   parsePayload,
+  planTimeProblem,
   publicTextOf,
   type ActionType,
 } from "@/lib/gate/actions";
@@ -51,6 +52,16 @@ export async function confirmAndExecute(
   const type = action.type as ActionType;
 
   try {
+    // A companion draft can wait up to a day for its Confirm tap, long enough
+    // for the plan's start time to pass. Never publish a plan that has started.
+    if (type === "post_plan") {
+      const problem = planTimeProblem(parsePayload("post_plan", action.payload).starts_at);
+      if (problem) {
+        await markFailed(adminDb, actionId, problem);
+        return { ok: false, reason: problem };
+      }
+    }
+
     const publicText = publicTextOf(type, action.payload);
     if (publicText !== null) {
       const verdict = await moderatePublicText(publicText);
@@ -61,6 +72,12 @@ export async function confirmAndExecute(
     }
 
     if (PUBLIC_ACTION_TYPES.has(type)) {
+      // Joining a plan you are already in (a second tap, or the host's own
+      // plan) changes nothing, so it must not count as a join either.
+      const alreadyIn =
+        type === "join_post" &&
+        (await isMember(adminDb, parsePayload("join_post", action.payload).post_id, userId));
+
       const { data, error } = await adminDb.rpc("execute_public_action", {
         p_action_id: actionId,
       });
@@ -72,9 +89,9 @@ export async function confirmAndExecute(
         return { ok: false, reason };
       }
       const postId = (data as { post_id: string }).post_id;
-      // Only joining someone else's post counts toward the pilot's join rate.
-      // Hosting is counted from the posts table (author_id, type = 'plan').
-      if (type === "join_post") {
+      // Only newly joining someone else's post counts toward the pilot's join
+      // rate. Hosting is counted from the posts table (author_id, type = 'plan').
+      if (type === "join_post" && !alreadyIn) {
         await logRecEvent(sessionDb, userId, { event: "join", postId });
       }
       return { ok: true, type, postId };
@@ -98,6 +115,21 @@ export async function confirmAndExecute(
     await markFailed(adminDb, actionId, "Unexpected error while carrying this out.");
     throw err;
   }
+}
+
+/** Telemetry must not block a join: if the lookup fails, count it as new. */
+async function isMember(adminDb: SupabaseClient, postId: string, userId: string): Promise<boolean> {
+  const { data, error } = await adminDb
+    .from("memberships")
+    .select("user_id")
+    .eq("post_id", postId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) {
+    console.error(`isMember: ${error.message}`);
+    return false;
+  }
+  return data !== null;
 }
 
 function sentence(message: string): string {

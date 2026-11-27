@@ -1,4 +1,14 @@
 /**
+ * A confirmed draft is published within one request, and a request lives at
+ * most 300 seconds on Vercel. One still "confirmed" after this long was cut
+ * off between the person's Confirm tap and publishing (a crash, a timeout, a
+ * lost connection), and nothing else will ever move it.
+ */
+export const STUCK_AFTER_MS = 15 * 60_000;
+export const STUCK_REASON =
+  "This was interrupted before it went through. Nothing was posted. Try again.";
+
+/**
  * Guard for scheduled-job endpoints. Returns a response to send back when the
  * caller is not allowed, or null when the job may run.
  *

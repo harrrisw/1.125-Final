@@ -205,12 +205,39 @@ Run on this machine when the scaffold was written:
   - B reported A (the report points at A's message) and blocked A. The conversation disappeared for both; for A, B's profile reads "not available", messaging B is refused, and B's plan is gone from the board.
   - Found and fixed in the run: Explore crashed because the mood definitions (with functions) were passed to the filter bar in the browser; the plan composer read the picked time in the device's timezone (now always Boston time); MIT Parley's own guardrail refuses abusive text outright, which the moderation call treated as "could not check, try again" (now: not approved, reword it); and the six-tab menu made pages scroll sideways on a phone (it now wraps).
 
+- Confirmation and privacy boundaries with separate accounts (`tests/db/boundaries.test.ts`, run on 2026-11-26). The real endpoints for confirm, cancel, post, join, block and the expiry job run as four signed-in accounts against the real migrations in PGlite (`tests/db/harness.ts` stands in for the Supabase client). Only the sign-in, the admin client's connection and the moderation call are replaced. All 20 pass:
+
+  | Area | Case | Result |
+  | --- | --- | --- |
+  | Someone else's draft | Another account confirms or cancels it | Refused (409); the draft stays the owner's to confirm |
+  | | Signed out, or a malformed id | 401 / 400; nothing changes |
+  | Stale or repeated | Same draft confirmed twice, or two taps at once | Published once |
+  | | Confirm after cancel, cancel after publishing | Refused both ways |
+  | | Draft past its 24 hours | Refused; the daily job marks it expired |
+  | | Plan drafted in chat, confirmed after its start time | **Was published; fixed.** Now refused and the draft marked failed |
+  | | Past start time on the board form | Refused before any draft is written |
+  | | Join confirmed after the plan closed | Refused; the draft marked failed |
+  | | Joining twice, or joining your own plan | **Counted toward the join rate; fixed.** Only a new join of someone else's plan counts |
+  | | Join when the plan is full | Refused; not counted |
+  | Blocked users | Join drafted before the host blocked you | Refused at confirmation |
+  | | Joining from either side after a block | Refused; each side's plans hidden from the other, still visible to others |
+  | Failures while publishing | Moderation turns the text down | Nothing posted; draft failed with the reason |
+  | | Moderation crashes | Nothing posted; draft failed |
+  | | Database rejects the plan partway (missing place) | Nothing posted, no half-made membership; draft failed |
+  | | Connection lost between Confirm and publishing | **Draft was stuck as "confirmed" forever; fixed.** The daily job now marks drafts confirmed more than 15 minutes ago as failed, and they can never publish later |
+  | Private rows | Another account reads chat, memory, mood, drafts, calendar, telemetry, memory feedback, saved plans, blocks and reports | Sees none |
+  | | Being blocked | Does not reveal who blocked you |
+
+  Each of the three fixes was checked by undoing it: its test then fails. Not covered: two separate server processes confirming at the same instant (PGlite runs one statement at a time; the database's single `update ... where status = 'proposed'` is what guards this in production), and the same person confirming two join drafts for one plan at the same instant (the join-rate check reads membership just before publishing, so that pair could still count twice).
+
+- Live on Vercel (2026-11-19): sign-up confirmation and "Forgot password?" emails arrive through the Gmail sender, a password set from the emailed link signs in, and chat replies through MIT Parley. The daily jobs refuse callers without `CRON_SECRET`.
+
 Not yet verified:
 
 - Replacing a saved plan with `replace_plan_id` from chat (tested in PGlite only).
 - Unblocking from a profile in the browser, a profile save refused by moderation, and a full plan's group chat staying closed (each covered by tests, not run live).
 
-- Password sign-in: a wrong password gets "That email and password do not match." from Supabase, Create account turns away a non-school address, `npm run set-password` finds accounts by email, "Forgot password?" answers the same whether or not an account exists, an expired link explains itself, and `/reset-password` without a valid link asks for a new one. A successful sign-up and sign-in with a password, the confirmation and reset emails (the built-in mailer was over its hourly limit), and the Profile page's password form have not been run against the live project yet.
+- Password sign-in: a wrong password gets "That email and password do not match." from Supabase, Create account turns away a non-school address, `npm run set-password` finds accounts by email, "Forgot password?" answers the same whether or not an account exists, an expired link explains itself, and `/reset-password` without a valid link asks for a new one. The Profile page's password form has not been run against the live project yet.
 - The calendar entry, the Undo on a "Noted" chip, and editing a memory.
 - Claude through Anthropic's own API. Only the MIT Parley route has been run.
 - The Voyage embeddings call, and the Google Places and Ticketmaster adapters, which are marked in their files as not yet run against the live APIs.
@@ -230,4 +257,4 @@ Final (social layer + pilot):
 - A screen for the people running the pilot to review reports (today they are rows in `reports`).
 - Rate limits on direct messages to people you have not talked with before.
 - Replace the ranking eval's placeholder scenarios with simulated users, and tune the scoring weights. The harness already shows one case to look at: a strong profile can outweigh a clearly different mood.
-- Schedule `/api/cron/ingest` and `/api/cron/expire`.
+- Run the two-account boundary cases once against the live site as well.

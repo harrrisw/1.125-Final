@@ -51,6 +51,25 @@ export const CalendarAddPayload = z.object({
   post_id: z.uuid().optional(),
 });
 
+/** How far ahead a plan may start, and how late a "now" plan may be confirmed. */
+export const PLAN_MAX_DAYS_AHEAD = 30;
+const PLAN_GRACE_MS = 5 * 60_000;
+
+/**
+ * Why a plan's start time cannot go public right now, or null if it can.
+ * Checked when the person posts from the board and again at confirmation,
+ * because a draft from the companion can sit unconfirmed until its time passes.
+ */
+export function planTimeProblem(startsAt: string, now: number = Date.now()): string | null {
+  const start = new Date(startsAt).getTime();
+  if (Number.isNaN(start)) return "Pick when the plan starts.";
+  if (start < now - PLAN_GRACE_MS) return "That time has already passed.";
+  if (start > now + PLAN_MAX_DAYS_AHEAD * 86_400_000) {
+    return `Plans can be up to ${PLAN_MAX_DAYS_AHEAD} days ahead.`;
+  }
+  return null;
+}
+
 export const PAYLOAD_SCHEMAS = {
   post_mood: PostMoodPayload,
   post_plan: PostPlanPayload,

@@ -8,6 +8,7 @@ import {
   ACTION_STATUSES,
   canTransition,
   parsePayload,
+  planTimeProblem,
   publicTextOf,
   summarize,
 } from "@/lib/gate/actions";
@@ -33,6 +34,23 @@ describe("action lifecycle", () => {
     for (const done of ["executed", "cancelled", "failed", "expired"] as const) {
       expect(ACTION_STATUSES.some((to) => canTransition(done, to))).toBe(false);
     }
+  });
+});
+
+describe("plan start times", () => {
+  const now = Date.parse("2026-11-26T18:00:00Z");
+  const at = (minutesFromNow: number) => new Date(now + minutesFromNow * 60_000).toISOString();
+
+  it("allows a plan starting now or later, with five minutes of slack", () => {
+    expect(planTimeProblem(at(0), now)).toBeNull();
+    expect(planTimeProblem(at(-4), now)).toBeNull();
+    expect(planTimeProblem(at(60 * 24 * 30), now)).toBeNull();
+  });
+
+  it("refuses one that has started, or is more than 30 days out", () => {
+    expect(planTimeProblem(at(-6), now)).toBe("That time has already passed.");
+    expect(planTimeProblem(at(60 * 24 * 30 + 1), now)).toBe("Plans can be up to 30 days ahead.");
+    expect(planTimeProblem("not a time", now)).toBe("Pick when the plan starts.");
   });
 });
 
