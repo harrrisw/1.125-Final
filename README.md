@@ -238,7 +238,22 @@ Run on this machine when the scaffold was written:
   | Private rows | Another account reads chat, memory, mood, drafts, calendar, telemetry, memory feedback, saved plans, blocks and reports | Sees none |
   | | Being blocked | Does not reveal who blocked you |
 
-  Each of the three fixes was checked by undoing it: its test then fails. Not covered: two separate server processes confirming at the same instant (PGlite runs one statement at a time; the database's single `update ... where status = 'proposed'` is what guards this in production), and the same person confirming two join drafts for one plan at the same instant (the join-rate check reads membership just before publishing, so that pair could still count twice).
+  Each of the three fixes was checked by undoing it: its test then fails. Not covered in PGlite: two separate server processes confirming at the same instant (PGlite runs one statement at a time; the database's single `update ... where status = 'proposed'` is what guards this in production; the live run below covers it), and the same person confirming two join drafts for one plan at the same instant (the join-rate check reads membership just before publishing, so that pair could still count twice).
+
+- The same boundaries on the live site (2026-11-26). This used two throwaway accounts on a reserved `offhours.test` address, created with the admin API and signed in from a script with the cookies the site's own sign-in sets. The script called the deployed endpoints, then deleted the accounts and the test domain. A final check found no rows left behind. 21 of 21 cases passed:
+  - **Someone else's draft:** B could not confirm or cancel A's draft. A could cancel it, and a cancelled draft could not then be confirmed. Signed-out confirm, post and join were refused, and so was a malformed id.
+  - **Two Confirm taps at the same moment:** two simultaneous requests to the live site published once (200 and 409). This is the case PGlite cannot run.
+  - **Stale plans:** a plan drafted for a time that had passed was refused at Confirm, and the board form refused a past time without writing a draft.
+  - **Moderation:** contact details in a mood were turned down; nothing was posted and the draft was closed as failed.
+  - **Joins:** joining twice put B in once and counted one join. Joining your own plan counted none.
+  - **"Did it happen?":**
+    - refused before the start;
+    - asked of the member after it;
+    - the answer was recorded and private to its author;
+    - writing the table directly was refused.
+  - **Taps:** a tap on a pick was logged as the person's own click.
+  - **Blocks:** after A blocked B, B's join drafted before the block was refused at Confirm, and a direct join was refused too. A's plans were hidden from B, and B could not see who had blocked them. A direct message from B was refused (403).
+  - **Private rows:** B saw none of A's rows in 12 private tables, though A had drafts, events and a block on record.
 
 - Pilot measurement (2026-11-26):
   - `docs/pilot.md` fixes the definitions in advance. `tests/pilot.test.ts` checks each one on hand-made data:
@@ -294,4 +309,3 @@ Final (social layer + pilot):
 - A screen for the people running the pilot to review reports (today they are rows in `reports`).
 - Rate limits on direct messages to people you have not talked with before.
 - Replace the ranking eval's placeholder scenarios with simulated users, and tune the scoring weights. The harness already shows one case to look at: a strong profile can outweigh a clearly different mood.
-- Run the two-account boundary cases once against the live site as well.
