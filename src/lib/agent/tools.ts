@@ -2,6 +2,7 @@ import { betaZodTool } from "@anthropic-ai/sdk/helpers/beta/zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { listBoard } from "@/lib/board";
+import { formatDay, formatTravel, formatWhen } from "@/lib/format";
 import { confirmCardFor, proposeAction } from "@/lib/gate/propose";
 import { savePlan } from "@/lib/itineraries";
 import { eagerToolInput } from "@/lib/llm/client";
@@ -127,6 +128,11 @@ export function buildAgentTools(ctx: ToolContext) {
             address: p.candidate.address ?? null,
             lat: p.candidate.lat,
             lng: p.candidate.lng,
+            openUntil: p.candidate.visit?.openUntil ?? null,
+            travelMinutes: p.candidate.visit?.travelMinutes ?? null,
+            travelMode: p.candidate.visit?.travelMode ?? null,
+            hoursCheckedAt: p.candidate.kind === "activity" ? (p.candidate.hoursCheckedAt ?? null) : null,
+            hoursNote: p.candidate.hoursNote ?? null,
           });
         }
         const misses = [
@@ -155,6 +161,15 @@ export function buildAgentTools(ctx: ToolContext) {
             area: p.candidate.area,
             starts_at: p.candidate.startsAt,
             duration_minutes: p.candidate.durationMinutes,
+            ...(p.candidate.kind === "activity" && !p.candidate.startsAt
+              ? {
+                  could_arrive: p.candidate.visit ? formatWhen(p.candidate.visit.arrive) : null,
+                  open_until: p.candidate.visit?.openUntil ? formatWhen(p.candidate.visit.openUntil) : null,
+                  hours_checked: p.candidate.hoursCheckedAt ? formatDay(p.candidate.hoursCheckedAt) : null,
+                  hours_note: p.candidate.hoursNote ?? null,
+                }
+              : {}),
+            travel: formatTravel(p.candidate.visit?.travelMinutes, p.candidate.visit?.travelMode),
             open_plan: p.candidate.plan
               ? {
                   host: p.candidate.plan.hostName,

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { listBoard, type BoardPost } from "@/lib/board";
 import type { TimeWindow } from "@/lib/matcher/filters";
+import { parseOpeningHours } from "@/lib/matcher/visit";
 import type { Candidate, Social } from "@/lib/types";
 
 /**
@@ -26,6 +27,10 @@ interface ActivityRow {
   noise: number | null;
   group_fit: Social[] | null;
   url: string | null;
+  /** Missing until 0004_venue_details.sql has been run. */
+  opening_hours?: unknown;
+  hours_checked_at?: string | null;
+  hours_note?: string | null;
   interest_sim: number | null;
   dislike_sim: number | null;
 }
@@ -49,6 +54,9 @@ function activityToCandidate(row: ActivityRow): Candidate {
     noise: row.noise,
     groupFit: row.group_fit ?? [],
     url: row.url,
+    openingHours: parseOpeningHours(row.opening_hours),
+    hoursCheckedAt: row.hours_checked_at ?? null,
+    hoursNote: row.hours_note ?? null,
     interestSim: row.interest_sim ?? 0,
     dislikeSim: row.dislike_sim ?? 0,
   };
@@ -74,6 +82,8 @@ export function planToCandidate(post: BoardPost, base: Candidate | undefined): C
     noise: base?.noise ?? null,
     groupFit: ["small_group", "open"],
     url: base?.url ?? null,
+    // A plan has its own start time, so the venue's hours are not checked for it.
+    hoursCheckedAt: base?.hoursCheckedAt ?? null,
     interestSim: base?.interestSim ?? 0,
     dislikeSim: base?.dislikeSim ?? 0,
     plan: { hostName: post.authorName, goingCount: post.goingCount, capacity: post.capacity },

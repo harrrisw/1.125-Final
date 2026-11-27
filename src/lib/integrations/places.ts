@@ -1,5 +1,6 @@
 import { COMMUNITY } from "@/lib/config";
 import type { ActivityInput, ActivitySource } from "@/lib/integrations/sources";
+import { DAY_KEYS, type OpeningHours } from "@/lib/types";
 
 /**
  * Undated places from the Google Places API (New), Text Search.
@@ -20,6 +21,8 @@ const FIELD_MASK = [
   "places.types",
   "places.editorialSummary",
   "places.googleMapsUri",
+  "places.regularOpeningHours",
+  "places.businessStatus",
 ].join(",");
 
 /** What we search for, and the mood attributes each kind of place gets. */
@@ -41,11 +44,59 @@ interface Place {
   types?: string[];
   editorialSummary?: { text?: string };
   googleMapsUri?: string;
+  regularOpeningHours?: { periods?: PlacePeriod[] };
+  businessStatus?: "OPERATIONAL" | "CLOSED_TEMPORARILY" | "CLOSED_PERMANENTLY";
 }
 
-export function mapPlace(place: Place, kind: (typeof QUERIES)[number]): ActivityInput | null {
+interface PlacePoint {
+  /** 0 = Sunday. */
+  day?: number;
+  hour?: number;
+  minute?: number;
+}
+interface PlacePeriod {
+  open?: PlacePoint;
+  close?: PlacePoint;
+}
+
+const hhmm = (p: PlacePoint) =>
+  `${String(p.hour ?? 0).padStart(2, "0")}:${String(p.minute ?? 0).padStart(2, "0")}`;
+
+/**
+ * Google's weekly periods in our format. A period with no close means open
+ * around the clock; one that runs past midnight keeps its close time, which
+ * our format reads as "the next day".
+ */
+export function mapOpeningHours(periods: PlacePeriod[] | undefined): OpeningHours | undefined {
+  if (!periods || periods.length === 0) return undefined;
+  if (periods.some((p) => p.open && !p.close)) return {};
+  const weekly: NonNullable<OpeningHours["weekly"]> = {};
+  for (const { open, close } of periods) {
+    if (!open || !close || open.day === undefined) continue;
+    const key = DAY_KEYS[open.day];
+    if (!key) continue;
+    // More than a day in one go is rare; cap it at midnight after the open.
+    const spansDays = ((close.day ?? open.day) - open.day + 7) % 7;
+    const closes = spansDays > 1 ? "24:00" : hhmm(close);
+    (weekly[key] ??= []).push([hhmm(open), closes]);
+  }
+  return { weekly };
+}
+
+const STATUS = {
+  OPERATIONAL: "operational",
+  CLOSED_TEMPORARILY: "closed_temporarily",
+  CLOSED_PERMANENTLY: "closed_permanently",
+} as const;
+
+export function mapPlace(
+  place: Place,
+  kind: (typeof QUERIES)[number],
+  now: Date = new Date(),
+): ActivityInput | null {
   const title = place.displayName?.text;
   if (!title) return null;
+  const openingHours = mapOpeningHours(place.regularOpeningHours?.periods);
   return {
     source: "places",
     externalId: place.id,
@@ -63,6 +114,10 @@ export function mapPlace(place: Place, kind: (typeof QUERIES)[number]): Activity
     noise: kind.noise,
     groupFit: ["solo", "small_group", "open"],
     url: place.googleMapsUri,
+    openingHours,
+    // Live from Google at ingest time, so "checked" is now.
+    hoursCheckedAt: openingHours ? now.toISOString() : undefined,
+    businessStatus: place.businessStatus ? STATUS[place.businessStatus] : undefined,
   };
 }
 

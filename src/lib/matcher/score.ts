@@ -8,9 +8,12 @@ import type { Candidate, CurrentState } from "@/lib/types";
  *
  * "profile_only" drops the mood and social terms. That is the baseline for the
  * "+20% top-3 hit rate, mood + profile vs profile-only" success criterion.
+ * "no_memory" drops the long-term memory terms (interests and dislikes) and
+ * keeps the mood: the baseline for "does memory improve the choices?".
  */
 
-export type RankerVariant = "mood_profile" | "profile_only";
+export const RANKER_VARIANTS = ["mood_profile", "profile_only", "no_memory"] as const;
+export type RankerVariant = (typeof RANKER_VARIANTS)[number];
 
 export interface Weights {
   interest: number;
@@ -111,7 +114,9 @@ export function moodFit(state: CurrentState | null, c: Candidate): number {
   if (noise !== null && c.noise !== null) parts.push(closeness(noise, c.noise));
 
   if (state.timeBudgetMinutes !== null && c.durationMinutes !== null) {
-    parts.push(timeFit(state.timeBudgetMinutes, c.durationMinutes));
+    // Getting there and back comes out of the same free time.
+    const roundTrip = 2 * (c.visit?.travelMinutes ?? 0);
+    parts.push(timeFit(state.timeBudgetMinutes, c.durationMinutes + roundTrip));
   }
 
   if (parts.length === 0) return NEUTRAL;
@@ -149,6 +154,9 @@ export function scoreCandidate(
 
   const mood = moodFit(state, c);
   const social = socialFit(state, c);
+  if (variant === "no_memory") {
+    return { interest: 0, mood, social, penalty: 0, total: weights.mood * mood + weights.social * social };
+  }
   const total =
     weights.interest * interest + weights.mood * mood + weights.social * social - penalty;
   return { interest, mood, social, penalty, total };

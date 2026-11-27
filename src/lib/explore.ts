@@ -2,6 +2,7 @@ import type { BoardPost } from "@/lib/board";
 import { planToCandidate } from "@/lib/matcher/candidates";
 import { applyTopic, topicScore } from "@/lib/matcher/focus";
 import { rank, type ScoredCandidate } from "@/lib/matcher/score";
+import { openSometimeIn } from "@/lib/matcher/visit";
 import type { Candidate, CurrentState } from "@/lib/types";
 import { coversNow, startsWithin, type Window } from "@/lib/when";
 
@@ -94,9 +95,10 @@ export function postInWindow(post: BoardPost, window: Window | null, now: Date):
   return coversNow(window, now);
 }
 
-/** Places are open any day; dated events must start in the window. */
+/** Places must be open for a while in the window; dated events must start in it. */
 export function activityInWindow(c: Candidate, window: Window | null): boolean {
-  if (!window || c.startsAt === null) return true;
+  if (!window) return true;
+  if (c.startsAt === null) return openSometimeIn(c, window);
   return startsWithin(c.startsAt, window);
 }
 

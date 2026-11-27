@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { RankerVariant } from "@/lib/matcher/score";
+import { RANKER_VARIANTS, type RankerVariant } from "@/lib/matcher/score";
 
 /**
  * Recommendation telemetry. The pilot's numbers come from here:
@@ -10,7 +10,10 @@ import type { RankerVariant } from "@/lib/matcher/score";
 export type RecEventName = "impression" | "click" | "propose" | "join" | "dismiss";
 
 export function currentVariant(): RankerVariant {
-  return process.env.OFFHOURS_RANKER_VARIANT === "profile_only" ? "profile_only" : "mood_profile";
+  const chosen = process.env.OFFHOURS_RANKER_VARIANT;
+  return (RANKER_VARIANTS as readonly string[]).includes(chosen ?? "")
+    ? (chosen as RankerVariant)
+    : "mood_profile";
 }
 
 export interface RecEventInput {

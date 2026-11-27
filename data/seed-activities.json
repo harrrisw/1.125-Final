@@ -1,5 +1,5 @@
 {
-  "note": "Sample catalog for development and for seeding the pilot. Coordinates are approximate and the mood attributes (energy, noise, duration, groupFit) are hand-estimated. Check each entry before the pilot.",
+  "note": "Sample catalog for development and for seeding the pilot. Coordinates are approximate and the mood attributes (energy, noise, duration, groupFit) are hand-estimated. Check each entry before the pilot. Opening hours were checked on 2026-11-26 against each venue's own site where it publishes them; hoursNote marks estimates and anything unconfirmed.",
   "activities": [
     {
       "externalId": "harvard-art-museums",
@@ -16,7 +16,9 @@
       "durationMinutes": 90,
       "energy": 2,
       "noise": 1,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"weekly": {"sun": [["10:00", "17:00"]], "tue": [["10:00", "17:00"]], "wed": [["10:00", "17:00"]], "thu": [["10:00", "17:00"]], "fri": [["10:00", "17:00"]], "sat": [["10:00", "17:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00"
     },
     {
       "externalId": "mfa-boston",
@@ -33,7 +35,10 @@
       "durationMinutes": 150,
       "energy": 2,
       "noise": 2,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"weekly": {"sun": [["10:00", "17:00"]], "mon": [["10:00", "17:00"]], "wed": [["10:00", "17:00"]], "thu": [["10:00", "22:00"]], "fri": [["10:00", "22:00"]], "sat": [["10:00", "17:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "closed Tuesdays"
     },
     {
       "externalId": "esplanade-sunset-walk",
@@ -49,7 +54,10 @@
       "durationMinutes": 60,
       "energy": 2,
       "noise": 1,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"daylight": true},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "state park: dawn to dusk"
     },
     {
       "externalId": "fresh-pond-loop",
@@ -65,7 +73,10 @@
       "durationMinutes": 60,
       "energy": 2,
       "noise": 1,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"daylight": true},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "dawn to dusk"
     },
     {
       "externalId": "chinatown-food-walk",
@@ -81,7 +92,10 @@
       "durationMinutes": 120,
       "energy": 3,
       "noise": 3,
-      "groupFit": ["small_group", "open"]
+      "groupFit": ["small_group", "open"],
+      "openingHours": {"weekly": {"sun": [["11:00", "22:00"]], "mon": [["11:00", "22:00"]], "tue": [["11:00", "22:00"]], "wed": [["11:00", "22:00"]], "thu": [["11:00", "22:00"]], "fri": [["11:00", "22:00"]], "sat": [["11:00", "22:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "estimate: most restaurants' hours"
     },
     {
       "externalId": "trident-booksellers",
@@ -98,7 +112,9 @@
       "durationMinutes": 90,
       "energy": 1,
       "noise": 2,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"weekly": {"sun": [["08:00", "22:00"]], "mon": [["08:00", "22:00"]], "tue": [["08:00", "22:00"]], "wed": [["08:00", "22:00"]], "thu": [["08:00", "22:00"]], "fri": [["08:00", "22:00"]], "sat": [["08:00", "22:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00"
     },
     {
       "externalId": "brattle-theatre",
@@ -115,7 +131,10 @@
       "durationMinutes": 130,
       "energy": 1,
       "noise": 2,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"weekly": {"sun": [["12:00", "23:00"]], "mon": [["12:00", "23:00"]], "tue": [["12:00", "23:00"]], "wed": [["12:00", "23:00"]], "thu": [["12:00", "23:00"]], "fri": [["12:00", "23:00"]], "sat": [["12:00", "23:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "screening times vary: check the calendar"
     },
     {
       "externalId": "bpl-copley",
@@ -132,7 +151,10 @@
       "durationMinutes": 75,
       "energy": 1,
       "noise": 1,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"weekly": {"sun": [["11:00", "17:00"]], "mon": [["09:00", "20:00"]], "tue": [["09:00", "20:00"]], "wed": [["09:00", "20:00"]], "thu": [["09:00", "20:00"]], "fri": [["09:00", "17:00"]], "sat": [["09:00", "17:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "Sunday hours unconfirmed"
     },
     {
       "externalId": "arnold-arboretum",
@@ -149,7 +171,10 @@
       "durationMinutes": 120,
       "energy": 2,
       "noise": 1,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"daylight": true},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "sunrise to sunset"
     },
     {
       "externalId": "ica-boston",
@@ -166,7 +191,10 @@
       "durationMinutes": 100,
       "energy": 2,
       "noise": 2,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"weekly": {"sun": [["10:00", "17:00"]], "tue": [["10:00", "17:00"]], "wed": [["10:00", "17:00"]], "thu": [["10:00", "21:00"]], "fri": [["10:00", "21:00"]], "sat": [["10:00", "17:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "closed Mondays"
     },
     {
       "externalId": "freedom-trail-walk",
@@ -182,7 +210,10 @@
       "durationMinutes": 150,
       "energy": 3,
       "noise": 2,
-      "groupFit": ["solo", "small_group", "open"]
+      "groupFit": ["solo", "small_group", "open"],
+      "openingHours": {"weekly": {"sun": [["10:00", "17:00"]], "mon": [["10:00", "17:00"]], "tue": [["10:00", "17:00"]], "wed": [["10:00", "17:00"]], "thu": [["10:00", "17:00"]], "fri": [["10:00", "17:00"]], "sat": [["10:00", "17:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "most sites 10 AM-5 PM; the trail itself is outdoors"
     },
     {
       "externalId": "bow-market",
@@ -199,7 +230,10 @@
       "durationMinutes": 90,
       "energy": 3,
       "noise": 3,
-      "groupFit": ["small_group", "open"]
+      "groupFit": ["small_group", "open"],
+      "openingHours": {"weekly": {"sun": [["08:00", "24:00"]], "mon": [["08:00", "24:00"]], "tue": [["08:00", "24:00"]], "wed": [["08:00", "24:00"]], "thu": [["08:00", "24:00"]], "fri": [["08:00", "24:00"]], "sat": [["08:00", "24:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "shops keep their own hours"
     },
     {
       "externalId": "candlepin-davis",
@@ -216,7 +250,9 @@
       "durationMinutes": 120,
       "energy": 4,
       "noise": 4,
-      "groupFit": ["small_group", "open"]
+      "groupFit": ["small_group", "open"],
+      "openingHours": {"weekly": {"sun": [["09:00", "22:30"]], "mon": [["09:00", "24:00"]], "tue": [["09:00", "24:00"]], "wed": [["09:00", "24:00"]], "thu": [["09:00", "24:00"]], "fri": [["09:00", "24:00"]], "sat": [["09:00", "24:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00"
     },
     {
       "externalId": "mount-auburn-cemetery",
@@ -233,7 +269,10 @@
       "durationMinutes": 90,
       "energy": 2,
       "noise": 1,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"weekly": {"sun": [["08:00", "17:00"]], "mon": [["08:00", "17:00"]], "tue": [["08:00", "17:00"]], "wed": [["08:00", "17:00"]], "thu": [["08:00", "17:00"]], "fri": [["08:00", "17:00"]], "sat": [["08:00", "17:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "open later in summer"
     },
     {
       "externalId": "club-passim",
@@ -250,7 +289,10 @@
       "durationMinutes": 150,
       "energy": 2,
       "noise": 3,
-      "groupFit": ["solo", "small_group"]
+      "groupFit": ["solo", "small_group"],
+      "openingHours": {"weekly": {"sun": [["19:00", "23:00"]], "mon": [["19:00", "23:00"]], "tue": [["19:00", "23:00"]], "wed": [["19:00", "23:00"]], "thu": [["19:00", "23:00"]], "fri": [["19:00", "23:00"]], "sat": [["19:00", "23:00"]]}},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "shows most nights from 7-8 PM: check the calendar"
     },
     {
       "externalId": "castle-island-loop",
@@ -265,7 +307,10 @@
       "durationMinutes": 90,
       "energy": 3,
       "noise": 2,
-      "groupFit": ["solo", "small_group", "open"]
+      "groupFit": ["solo", "small_group", "open"],
+      "openingHours": {"daylight": true},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "state park: sunrise to sunset"
     },
     {
       "externalId": "middlesex-fells-hike",
@@ -280,7 +325,10 @@
       "durationMinutes": 180,
       "energy": 4,
       "noise": 1,
-      "groupFit": ["solo", "small_group", "open"]
+      "groupFit": ["solo", "small_group", "open"],
+      "openingHours": {"daylight": true},
+      "hoursCheckedAt": "2026-11-26T12:00:00-05:00",
+      "hoursNote": "state park: dawn to dusk"
     }
   ]
 }

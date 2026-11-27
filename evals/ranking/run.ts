@@ -1,26 +1,43 @@
 /**
- * Offline ranking ablation: mood + profile vs profile-only, top-3.
+ * Offline ranking comparison, top-3.
  *   npm run eval:ranking
  *
- * Runs the real scoring code (src/lib/matcher/score.ts) over the seed catalog
- * with no database, no embeddings and no LLM. Interest similarity is simulated
- * from tag overlap. This is the harness for the "+20% top-3 hit rate" success
- * criterion; the scenarios shipped with it are placeholders (see their note).
+ * Runs the real matching code (hours and travel checks in
+ * src/lib/matcher/visit.ts, scoring in src/lib/matcher/score.ts) over the seed
+ * catalog, with no database, no embeddings and no LLM. Interest similarity,
+ * which stands in for long-term memory, is simulated from tag overlap.
+ *
+ * Four rankings are compared on the same options:
+ *   mood_profile  what the app uses: mood, company and memory
+ *   no_memory     mood and company only: does memory improve the choices?
+ *   profile_only  memory only: does mood improve the choices?
+ *   nearest       the simplest baseline: whatever is quickest to reach
+ *
+ * It also counts how many picks the app would have offered before the hours
+ * and travel checks that could not actually be visited at the scenario's time.
+ *
+ * The scenarios shipped with it are placeholders (see their note).
  */
+import { COMMUNITY } from "@/lib/config";
 import { loadSeedActivities } from "@/lib/integrations/seed";
 import type { ActivityInput } from "@/lib/integrations/sources";
 import { rank, type RankerVariant } from "@/lib/matcher/score";
+import { planVisit, withVisits, type VisitContext } from "@/lib/matcher/visit";
 import type { Candidate, CurrentState, Social } from "@/lib/types";
 import scenarioFile from "./scenarios.json";
 
 interface Scenario {
   name: string;
+  /** When the person is asking, with its UTC offset. */
+  at: string;
   interests: string[];
   dislikes: string[];
   state: { mood: string[]; energy: number | null; social: string | null; timeBudgetMinutes: number | null };
   relevant: string[];
 }
 
+type Ranker = RankerVariant | "nearest";
+const RANKERS: Ranker[] = ["mood_profile", "no_memory", "profile_only", "nearest"];
 const TOP_K = 3;
 
 /** Stand-in for embedding similarity: share of the user's tags the activity carries, mapped to 0.2..0.8. */
@@ -51,55 +68,111 @@ function toCandidate(activity: ActivityInput, scenario: Scenario): Candidate {
     noise: activity.noise ?? null,
     groupFit: activity.groupFit,
     url: activity.url ?? null,
+    openingHours: activity.openingHours ?? null,
+    hoursCheckedAt: activity.hoursCheckedAt ?? null,
+    hoursNote: activity.hoursNote ?? null,
     interestSim: tagSimilarity(scenario.interests, activity),
     dislikeSim: tagSimilarity(scenario.dislikes, activity),
   };
 }
 
-function toState(scenario: Scenario): CurrentState {
+function toState(scenario: Scenario, now: Date): CurrentState {
   return {
     mood: scenario.state.mood,
     energy: scenario.state.energy,
     social: scenario.state.social as Social | null,
     timeBudgetMinutes: scenario.state.timeBudgetMinutes,
-    expiresAt: new Date(Date.now() + 6 * 3_600_000).toISOString(),
+    expiresAt: new Date(now.getTime() + 6 * 3_600_000).toISOString(),
   };
 }
 
-function topK(scenario: Scenario, activities: ActivityInput[], variant: RankerVariant): string[] {
-  const candidates = activities.map((a) => toCandidate(a, scenario));
-  return rank(candidates, toState(scenario), variant)
-    .slice(0, TOP_K)
-    .map((s) => s.candidate.id);
+/** The same window the app uses for "now": four hours, or longer if they have more time. */
+function contextFor(scenario: Scenario): VisitContext {
+  const from = new Date(scenario.at);
+  const spanMinutes = Math.max(240, scenario.state.timeBudgetMinutes ?? 0);
+  return {
+    window: { from, to: new Date(from.getTime() + spanMinutes * 60_000) },
+    origin: COMMUNITY.center,
+    timeBudgetMinutes: scenario.state.timeBudgetMinutes,
+  };
 }
+
+function topK(options: Candidate[], state: CurrentState, ranker: Ranker): Candidate[] {
+  if (ranker === "nearest") {
+    const minutes = (c: Candidate) => c.visit?.travelMinutes ?? Number.POSITIVE_INFINITY;
+    return [...options]
+      .sort((a, b) => minutes(a) - minutes(b) || (a.id < b.id ? -1 : 1))
+      .slice(0, TOP_K);
+  }
+  return rank(options, state, ranker)
+    .slice(0, TOP_K)
+    .map((s) => s.candidate);
+}
+
+const pct = (n: number) => `${Math.round(n * 100)}%`.padStart(4);
 
 function main() {
   const activities = loadSeedActivities();
   const scenarios = scenarioFile.scenarios as Scenario[];
-  const variants: RankerVariant[] = ["profile_only", "mood_profile"];
-  const totals = { profile_only: { hits: 0, precision: 0 }, mood_profile: { hits: 0, precision: 0 } };
+  const totals = Object.fromEntries(RANKERS.map((r) => [r, { hits: 0, precision: 0 }])) as Record<
+    Ranker,
+    { hits: number; precision: number }
+  >;
+  let shownBefore = 0;
+  let impossibleBefore = 0;
+  let reachableLabels = 0;
+  let totalLabels = 0;
 
   for (const scenario of scenarios) {
+    const ctx = contextFor(scenario);
+    const state = toState(scenario, ctx.window.from);
+    const all = activities.map((a) => toCandidate(a, scenario));
+    const possible = withVisits(all, ctx);
+    const possibleIds = new Set(possible.map((c) => c.id));
+    const when = new Intl.DateTimeFormat("en-US", {
+      timeZone: COMMUNITY.timezone,
+      weekday: "short",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(ctx.window.from);
+
     console.log(`\n${scenario.name}`);
-    for (const variant of variants) {
-      const picks = topK(scenario, activities, variant);
+    console.log(`  ${when}; ${possible.length} of ${all.length} places possible`);
+
+    // What the app would have offered before checking hours and travel.
+    const before = topK(all, state, "mood_profile");
+    const impossible = before.filter((c) => !planVisit(c, ctx));
+    shownBefore += before.length;
+    impossibleBefore += impossible.length;
+    if (impossible.length > 0) {
+      console.log(`  ${"before checks".padEnd(13)} ${impossible.map((c) => c.id).join(", ")} could not be visited`);
+    }
+
+    const labelled = scenario.relevant.filter((id) => possibleIds.has(id));
+    totalLabels += scenario.relevant.length;
+    reachableLabels += labelled.length;
+
+    for (const ranker of RANKERS) {
+      const picks = topK(possible, state, ranker).map((c) => c.id);
       const relevant = picks.filter((id) => scenario.relevant.includes(id));
-      totals[variant].hits += relevant.length > 0 ? 1 : 0;
-      totals[variant].precision += relevant.length / TOP_K;
+      totals[ranker].hits += relevant.length > 0 ? 1 : 0;
+      totals[ranker].precision += relevant.length / TOP_K;
       const shown = picks.map((id) => (scenario.relevant.includes(id) ? `[${id}]` : id)).join(", ");
-      console.log(`  ${variant.padEnd(13)} ${shown}`);
+      console.log(`  ${ranker.padEnd(13)} ${shown}`);
     }
   }
 
   const n = scenarios.length;
   console.log(`\nTop-${TOP_K} over ${n} scenarios ([brackets] above = labelled relevant)`);
-  for (const variant of variants) {
-    const hit = totals[variant].hits / n;
-    const precision = totals[variant].precision / n;
+  for (const ranker of RANKERS) {
     console.log(
-      `  ${variant.padEnd(13)} hit rate ${(hit * 100).toFixed(0)}%   precision ${(precision * 100).toFixed(0)}%`,
+      `  ${ranker.padEnd(13)} hit rate ${pct(totals[ranker].hits / n)}   precision ${pct(totals[ranker].precision / n)}`,
     );
   }
+  console.log(
+    `\nBefore the hours and travel checks, ${impossibleBefore} of ${shownBefore} top-${TOP_K} picks could not have been visited at the scenario's time (closed, dark, unreachable, or too long a trip for the free time). After them, none.`,
+  );
+  console.log(`${reachableLabels} of ${totalLabels} labelled places were possible at their scenario's time.`);
   console.log(`\n${scenarioFile.note}`);
 }
 

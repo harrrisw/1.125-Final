@@ -21,7 +21,7 @@ export interface Window {
   label: string;
 }
 
-interface LocalDate {
+export interface LocalDate {
   year: number;
   month: number;
   day: number;
@@ -72,7 +72,20 @@ export function zonedTime(date: LocalDate, hour: number, timeZone = COMMUNITY.ti
   return new Date(instant);
 }
 
-function addDays(date: LocalDate, days: number): LocalDate {
+/** The local calendar date, weekday (0 = Sunday) and minutes past midnight of an instant. */
+export function localClock(
+  instant: Date,
+  timeZone = COMMUNITY.timezone,
+): { date: LocalDate; weekday: number; minutes: number } {
+  const p = parts(instant, timeZone);
+  return {
+    date: { year: p.year, month: p.month, day: p.day },
+    weekday: p.weekday,
+    minutes: p.hour * 60 + p.minute,
+  };
+}
+
+export function addDays(date: LocalDate, days: number): LocalDate {
   const d = new Date(Date.UTC(date.year, date.month - 1, date.day + days));
   return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate() };
 }

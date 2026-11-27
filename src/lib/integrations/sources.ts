@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { embed, toVectorLiteral } from "@/lib/embeddings";
+import { OpeningHoursSchema } from "@/lib/matcher/visit";
 import { SOCIAL_VALUES } from "@/lib/types";
 
 /**
@@ -32,6 +33,14 @@ export const ActivityInputSchema = z.object({
   groupFit: z.array(z.enum(SOCIAL_VALUES)).default(["solo", "small_group", "open"]),
   priceLevel: z.number().int().min(0).max(4).optional(),
   url: z.string().optional(),
+  /** Regular hours in local time. Leave out when not known. */
+  openingHours: OpeningHoursSchema.optional(),
+  /** When the hours were last checked (ISO date or date-time). */
+  hoursCheckedAt: z.string().optional(),
+  /** A caveat about the hours, shown with them ("screening times vary"). */
+  hoursNote: z.string().max(120).optional(),
+  /** Closed places are kept in the catalog but never offered. */
+  businessStatus: z.enum(["operational", "closed_temporarily", "closed_permanently"]).optional(),
 });
 
 export type ActivityInput = z.infer<typeof ActivityInputSchema>;
@@ -84,6 +93,10 @@ export async function upsertActivities(
         group_fit: a.groupFit,
         price_level: a.priceLevel ?? null,
         url: a.url ?? null,
+        opening_hours: a.openingHours ?? null,
+        hours_checked_at: a.hoursCheckedAt ?? null,
+        hours_note: a.hoursNote ?? null,
+        business_status: a.businessStatus ?? "operational",
         fetched_at: new Date().toISOString(),
         ...(vectors ? { embedding: toVectorLiteral(vectors[j]) } : {}),
       })),

@@ -8,7 +8,7 @@ import { PageLoading, SetupNotice } from "@/components/setup-notice";
 import { getPageSession } from "@/lib/auth";
 import { listBoard, type BoardPost } from "@/lib/board";
 import { EXPLORE_MOODS, explore, moodById, postCandidate } from "@/lib/explore";
-import { formatWhen } from "@/lib/format";
+import { formatHoursChecked, formatWhen } from "@/lib/format";
 import { hasCoords, mapsUrl } from "@/lib/links";
 import { loadActivities } from "@/lib/matcher/candidates";
 import { loadState } from "@/lib/memory/state";
@@ -197,6 +197,9 @@ function PlaceRow({ place, number }: { place: Candidate; number: number }) {
         </p>
         <h3 className="font-serif text-lg font-semibold">{place.title}</h3>
         {place.description && <p className="text-sm text-muted">{place.description}</p>}
+        {!place.startsAt && (
+          <p className="mt-1 text-xs text-muted">{formatHoursChecked(place.hoursCheckedAt, place.hoursNote)}</p>
+        )}
         <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {place.url && (
             <a href={place.url} target="_blank" rel="noopener noreferrer" className={LINK}>

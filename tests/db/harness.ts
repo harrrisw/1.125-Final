@@ -23,7 +23,12 @@ const read = (relative: string) =>
 export async function createDatabase(): Promise<PGlite> {
   const db = new PGlite({ extensions: { vector } });
   await db.exec(read("./supabase-stub.sql"));
-  for (const migration of ["0001_init.sql", "0002_itineraries.sql", "0003_social.sql"]) {
+  for (const migration of [
+    "0001_init.sql",
+    "0002_itineraries.sql",
+    "0003_social.sql",
+    "0004_venue_details.sql",
+  ]) {
     await db.exec(read(`../../supabase/migrations/${migration}`));
   }
   return db;

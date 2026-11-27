@@ -5,13 +5,14 @@ import { applyHardFilters, resolveWindow, type TimeWindow } from "@/lib/matcher/
 import { applyNear, applyTopic } from "@/lib/matcher/focus";
 import { rerank, type Pick } from "@/lib/matcher/rerank";
 import { rank, type RankerVariant } from "@/lib/matcher/score";
+import { withVisits } from "@/lib/matcher/visit";
 import { loadState } from "@/lib/memory/state";
 import { currentVariant, logRecEvents } from "@/lib/telemetry";
 
 /**
  * The matcher, end to end:
- *   candidates -> hard filters -> near (optional) -> heuristic score
- *     -> topic (optional) -> LLM re-rank -> picks
+ *   candidates -> hard filters -> open, reachable and fits the time (visit.ts)
+ *     -> near (optional) -> heuristic score -> topic (optional) -> LLM re-rank -> picks
  *
  * One matcher serves every source (places, events, open plans), which is what
  * lets the profile-only vs mood+profile comparison be a single flag.
@@ -52,19 +53,20 @@ export async function findPicks(
   const window = resolveWindow({ from: input.from, to: input.to }, now, state?.timeBudgetMinutes ?? null);
 
   const all = await loadCandidates(db, userId, window);
-  const eligible = applyHardFilters(all, {
-    window,
-    center: COMMUNITY.center,
-    radiusKm: COMMUNITY.radiusKm,
-  });
+  // Then only what is open, reachable and fits the free time they mentioned.
+  const eligible = withVisits(
+    applyHardFilters(all, { window, center: COMMUNITY.center, radiusKm: COMMUNITY.radiusKm }),
+    { window, origin: COMMUNITY.center, timeBudgetMinutes: state?.timeBudgetMinutes ?? null },
+  );
 
   // Focus applies to both ranker variants alike, so the comparison stays fair.
   const near = applyNear(eligible, input.near);
   const topic = applyTopic(rank(near.items, state, variant), input.lookingFor);
   const picks = await rerank(topic.items.slice(0, RERANK_POOL), {
-    // The baseline must not see the mood either, or the comparison is unfair.
+    // Each comparison version keeps out of the re-ranker what its scoring leaves
+    // out (the mood for profile_only, memory for no_memory), or the comparison is unfair.
     state: variant === "profile_only" ? null : state,
-    memories: input.memories,
+    memories: variant === "no_memory" ? [] : input.memories,
     limit: PICKS,
     request: describeRequest(input.lookingFor, input.near),
   });

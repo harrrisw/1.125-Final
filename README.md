@@ -29,6 +29,8 @@ The agent's tools write a *draft* to `pending_actions`. Only a signed-in person 
 - Every idea the companion offers links to the venue's website (when the catalog has one) and to Google Maps, and "Show on a map" opens an in-app map with a numbered pin per idea.
 - An outing can have several stops. The companion searches once per stop, saying what the stop is for and where ("art" near "Cambridge", then "a film"), and says so when a stop cannot be filled rather than offering something else in its place. When you settle on an outing, it can save it with `save_plan`, in the same message if you ask it to plan and save at once. Saved plans live in the **Plans** tab: each shows its stops in order with links, a map with the route drawn between them, and one link that opens the whole route in Google Maps (transit between two stops; with more, Google Maps on the web has no transit route, so it opens without a set mode).
 - Saved plans are private, like memory, so saving one needs no confirm card. Sharing an outing with other people is still a board post and still goes through the confirm gate.
+- Each place idea says when it closes and how far it is ("Open until 5 PM · about 21 min by transit"), and when its hours were last checked ("Hours checked Nov 26", with any caveat such as "screening times vary"). Places whose hours nobody has checked say so. Explore shows the same "checked" line, and with a date or time filter it hides places that are closed then.
+- Travel times are estimates from straight-line distance to the community's center (MIT), with walking and transit speeds and a detour factor, not routed trips. They are there to drop the clearly impossible, not to plan a route.
 - The map draws OpenStreetMap tiles. Their free tile server is fine for a small pilot; a larger launch should switch to a tile provider (`TILES` in `src/components/places-map.tsx`).
 
 ## Explore, the board, profiles and messages
@@ -44,7 +46,7 @@ The agent's tools write a *draft* to `pending_actions`. Only a signed-in person 
 1. **Understand** (`src/lib/understand`): a structured-output call extracts mood, energy, who you want around, free time, and lasting facts.
 2. **Remember** (`src/lib/memory`): mood goes to `current_state` and fades in 6 hours; lasting facts go to `memory_items`. New facts are shown in chat as "Noted" chips with Undo.
 3. **Recall**: the most relevant memories plus the live mood go into the agent's context.
-4. **Match** (`src/lib/matcher`): hard filters, an optional place to stay near, then `interest x mood x social` scoring, an optional kind of thing asked for (`focus.ts`), and an LLM re-rank that explains each pick.
+4. **Match** (`src/lib/matcher`): hard filters; then only what can really be visited (`visit.ts`): open for at least an hour (or the whole visit) once you could get there, daylight for parks that close at dusk, reachable from campus on foot or by transit while the T runs (about 5:30 AM to 12:30 AM) and back again, and short enough a trip for the free time you mentioned. Then an optional place to stay near, `interest x mood x social` scoring (the trip there and back counts against your free time), an optional kind of thing asked for (`focus.ts`), and an LLM re-rank that explains each pick and is told when a place closes and how long the trip is.
 5. **Offer** (`src/lib/agent`): the agent presents up to three picks and can draft a post, a join or a calendar entry.
 6. **Act** (`src/lib/gate`): your tap confirms the draft, moderation checks any public text, and only then is it carried out.
 
@@ -55,6 +57,7 @@ The agent's tools write a *draft* to `pending_actions`. Only a signed-in person 
 | `supabase/migrations/0001_init.sql` | Schema, row-level security, the confirm-gate functions and triggers |
 | `supabase/migrations/0002_itineraries.sql` | Saved plans (private itineraries with ordered stops), and street addresses for the matcher's candidates |
 | `supabase/migrations/0003_social.sql` | Profile fields, direct messages (`dm_threads`, `dm_messages`, the `dm_inbox` view, `send_direct_message`), and reports on a message |
+| `supabase/migrations/0004_venue_details.sql` | Opening hours, when they were checked, a caveat, and whether a place is closed; the matcher's candidates leave closed places out |
 | `src/lib/agent/` | System prompt, the five agent tools, the turn runner |
 | `src/lib/understand/` | Extraction schema and call |
 | `src/lib/memory/` | Long-term profile and current state |
@@ -80,7 +83,7 @@ You need Node.js 22 or newer.
 npm install
 ```
 
-1. Create a project at [supabase.com](https://supabase.com). In the SQL editor, run the contents of `supabase/migrations/0001_init.sql`, then `0002_itineraries.sql`, then `0003_social.sql` (0002 and 0003 are safe to run again if interrupted). Each should end with "Success. No rows returned". If the editor warns about a destructive operation (the files drop and recreate their own policies), confirm with "Run this query"; otherwise nothing is applied.
+1. Create a project at [supabase.com](https://supabase.com). In the SQL editor, run the contents of `supabase/migrations/0001_init.sql`, then `0002_itineraries.sql`, then `0003_social.sql`, then `0004_venue_details.sql` (0002 to 0004 are safe to run again if interrupted). After 0004, run `npm run seed` again so the sample places get their hours. Each should end with "Success. No rows returned". If the editor warns about a destructive operation (the files drop and recreate their own policies), confirm with "Run this query"; otherwise nothing is applied.
 2. In Supabase, under Authentication > URL Configuration, set the Site URL to `http://localhost:3000` and add `http://localhost:3000/auth/confirm` as a redirect URL.
 
    Sign-in is by school email and password. Two things to know while testing:
@@ -150,7 +153,7 @@ Every chat, extraction, re-rank and moderation call runs on the key in `ANTHROPI
 | `npm run seed` | Load `data/seed-activities.json` into the database |
 | `npm run check:llm` | Check the Claude key, endpoint and models by making each kind of call the app uses |
 | `npm run set-password` | Give an existing account a password (for accounts made with an emailed link) |
-| `npm run eval:ranking` | Offline ablation: mood + profile vs profile-only, top-3 |
+| `npm run eval:ranking` | Offline comparison, top-3: the app's ranking vs no memory, profile only, and nearest first, after the hours and travel checks |
 | `npm run eval:extraction` | Memory-accuracy eval. Calls the Claude API once per labelled item |
 
 ## How the success criteria are measured
@@ -159,6 +162,8 @@ Every chat, extraction, re-rank and moderation call runs on the key in `ANTHROPI
 | --- | --- |
 | Memory accuracy >= 85% | `evals/extraction` against labelled chats; in the pilot, the `memory_feedback` table (confirmed, corrected, rejected) |
 | +20% top-3 hit rate, mood + profile vs profile-only | `evals/ranking`; in the pilot, `rec_events` grouped by `ranker_variant` (set `OFFHOURS_RANKER_VARIANT`) |
+| Does memory improve the choices? | `evals/ranking` compares the app's ranking with `no_memory` (mood and company only) and with nearest-first; in the pilot, `OFFHOURS_RANKER_VARIANT=no_memory` ranks and re-ranks without long-term memory, and `rec_events` records which version made each pick. The variant is one switch for everyone today, so comparing them in the pilot means splitting it into periods or assigning people at random |
+| Picks you can actually go to | `npm run eval:ranking` counts picks that would have been closed, dark or out of reach at the scenario's time without the checks in `src/lib/matcher/visit.ts`; `tests/visit.test.ts` covers the rules |
 | 0 unintended posts | Enforced by the schema and checked by `tests/db/schema.test.ts` and `tests/gate.test.ts`; in the pilot, every post has a `created_from_action` you can audit |
 | Pilot join rate >= 30% | `rec_events` rows with `event = 'join'`, per user. Only joining someone else's post is logged; hosting a plan is not |
 
@@ -229,6 +234,13 @@ Run on this machine when the scaffold was written:
   | | Being blocked | Does not reveal who blocked you |
 
   Each of the three fixes was checked by undoing it: its test then fails. Not covered: two separate server processes confirming at the same instant (PGlite runs one statement at a time; the database's single `update ... where status = 'proposed'` is what guards this in production), and the same person confirming two join drafts for one plan at the same instant (the join-rate check reads membership just before publishing, so that pair could still count twice).
+
+- Recommendation quality (2026-11-26):
+  - Opening hours for the 17 sample places were checked against each venue's own site where it publishes them (museums, library, bookstore, bowling, cemetery, the state and city parks' dawn-to-dusk rules). Four are marked as estimates or unconfirmed in `hoursNote`: Chinatown restaurants, Brattle screenings, Club Passim shows, and the library's Sunday hours.
+  - `tests/visit.test.ts` (18 tests): sunrise and sunset within 5 minutes of published Boston times in November and June; hours that run past midnight; closed days; a place closing before you could stay an hour; waiting for opening time; dusk parks; far places after the last train, both ways; free time too short for the trip; events you could not reach in time; Google's weekly hours format; Explore's date filter; and the `no_memory` ranking. `tests/db/schema.test.ts` checks 0004: it runs twice, returns the hours, and leaves temporarily and permanently closed places out.
+  - `npm run eval:ranking` on its 8 placeholder scenarios, now each at a real day and time: without the new checks, 8 of the 24 top-3 picks could not have been visited then (a museum after closing, a dusk park after dark, a film that does not fit an hour). With them, none. Top-3 hit rate and precision: the app's ranking 100% / 67%, no memory 88% / 63%, profile only 100% / 54%, nearest first 75% / 29%. The labels are one person's and were written alongside the ranker, so these numbers say the harness works, not that memory helps; that needs pilot labels.
+  - Not yet run: the hours on the live site (0004 and a re-seed come first), and the Google Places hours mapping against the live API.
+  - In the live app today memory reaches the ranking only through the re-ranker's prompt. Interest similarity comes from embeddings, and with no `VOYAGE_API_KEY` set every place scores 0 on it, so the `interest` term is empty until embeddings are turned on.
 
 - Live on Vercel (2026-11-19): sign-up confirmation and "Forgot password?" emails arrive through the Gmail sender, a password set from the emailed link signs in, and chat replies through MIT Parley. The daily jobs refuse callers without `CRON_SECRET`.
 

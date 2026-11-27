@@ -5,7 +5,7 @@ import { useState } from "react";
 import { JoinButton } from "@/components/join-button";
 import { PlacesMap, type MapPlace } from "@/components/places-map";
 import type { ActionState } from "@/lib/chat/store";
-import { formatWhen } from "@/lib/format";
+import { formatHoursChecked, formatVisit, formatWhen } from "@/lib/format";
 import { hasCoords, mapsUrl } from "@/lib/links";
 import type { Card } from "@/lib/types";
 
@@ -126,6 +126,12 @@ function Pick({ card, number }: { card: PickCard; number: number }) {
   const meta = [card.kind === "open_plan" ? "Open plan" : null, when, card.area]
     .filter(Boolean)
     .join(" · ");
+  const visit = formatVisit(card);
+  // Cards saved before hours were checked have no hours fields at all: say nothing then.
+  const checked =
+    card.kind === "activity" && !card.startsAt && "hoursCheckedAt" in card
+      ? formatHoursChecked(card.hoursCheckedAt, card.hoursNote)
+      : null;
 
   return (
     <div className="flex items-start justify-between gap-4 rounded-2xl border border-line bg-card p-4">
@@ -137,6 +143,8 @@ function Pick({ card, number }: { card: PickCard; number: number }) {
           {meta && <p className="text-xs font-medium tracking-wide text-accent">{meta}</p>}
           <p className="font-serif text-lg font-semibold">{card.title}</p>
           <p className="text-sm text-muted">{card.reason}</p>
+          {visit && <p className="mt-1 text-sm">{visit}</p>}
+          {checked && <p className="text-xs text-muted">{checked}</p>}
           <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {card.url && (
               <a href={card.url} target="_blank" rel="noopener noreferrer" className={LINK}>

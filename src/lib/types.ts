@@ -27,6 +27,34 @@ export interface MemoryItem {
   createdAt: string;
 }
 
+export const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+export type DayKey = (typeof DAY_KEYS)[number];
+
+/** A place's regular hours, in the community's local time. */
+export interface OpeningHours {
+  /**
+   * Opening and closing times ("HH:MM") per day. A close at or before the
+   * open runs past midnight ("19:00"-"01:00"), and "24:00" is midnight.
+   * A day that is left out is closed. Without `weekly`, any hour is fine.
+   */
+  weekly?: Partial<Record<DayKey, [string, string][]>>;
+  /** Only between sunrise and sunset: parks and trails that close at dusk. */
+  daylight?: boolean;
+}
+
+export type TravelMode = "walk" | "transit";
+
+/** Whether, when and how someone can get to an option in the time asked about. */
+export interface Visit {
+  /** The earliest time they could be there (an event's start time, for events). */
+  arrive: string;
+  /** When the place closes after that; null when its hours are not known. */
+  openUntil: string | null;
+  /** One way, from the community's center. Null when the option has no location. */
+  travelMinutes: number | null;
+  travelMode: TravelMode | null;
+}
+
 /** Something the matcher can offer: a place or event, or someone's open plan. */
 export interface Candidate {
   /** Activity id, or the post id when kind is "open_plan". */
@@ -51,6 +79,14 @@ export interface Candidate {
   noise: number | null;
   groupFit: Social[];
   url: string | null;
+  /** Regular hours; null or missing when not known. */
+  openingHours?: OpeningHours | null;
+  /** When the hours were last checked against the venue or a live source. */
+  hoursCheckedAt?: string | null;
+  /** A caveat about the hours, such as "screening times vary". */
+  hoursNote?: string | null;
+  /** Set by the matcher once it has checked hours and travel for the time asked about. */
+  visit?: Visit;
   /** Best cosine similarity against the user's interests, likes and past outings. */
   interestSim: number;
   /** Best cosine similarity against the user's dislikes. */
@@ -80,6 +116,12 @@ export type Card =
       address?: string | null;
       lat?: number | null;
       lng?: number | null;
+      /** Hours and travel, as checked when the pick was made. Missing on older cards. */
+      openUntil?: string | null;
+      travelMinutes?: number | null;
+      travelMode?: TravelMode | null;
+      hoursCheckedAt?: string | null;
+      hoursNote?: string | null;
     }
   | { type: "plan_saved"; planId: string; title: string; stopCount: number }
   | {

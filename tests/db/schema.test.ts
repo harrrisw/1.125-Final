@@ -83,6 +83,8 @@ beforeAll(async () => {
   await db.exec(read("../../supabase/migrations/0002_itineraries.sql"));
   await db.exec(read("../../supabase/migrations/0003_social.sql"));
   await db.exec(read("../../supabase/migrations/0003_social.sql"));
+  await db.exec(read("../../supabase/migrations/0004_venue_details.sql"));
+  await db.exec(read("../../supabase/migrations/0004_venue_details.sql"));
 
   alice = await signUp("alice@mit.edu");
   bob = await signUp("bob@g.harvard.edu");
@@ -422,6 +424,38 @@ describe("retrieval", () => {
       const res = await db.query("select * from public.match_memories($1, 5)", [unit(1)]);
       expect(res.rows).toHaveLength(0);
     });
+  });
+});
+
+describe("venue details", () => {
+  it("returns each place's hours and leaves closed places out", async () => {
+    await db.query(
+      `insert into public.activities (source, external_id, title, opening_hours, hours_checked_at, hours_note, business_status)
+       values ('seed', 'open-museum', 'Open museum', '{"weekly": {"tue": [["10:00", "17:00"]]}}', '2026-11-26T17:00:00Z', 'closed Mondays', 'operational'),
+              ('seed', 'shut-for-repairs', 'Shut for repairs', null, null, null, 'closed_temporarily'),
+              ('seed', 'gone', 'Gone', null, null, null, 'closed_permanently')`,
+    );
+    const rows = await as("authenticated", alice, async () => {
+      const res = await db.query<{ title: string; opening_hours: unknown; hours_note: string | null }>(
+        "select title, opening_hours, hours_note from public.candidate_activities(now(), now() + interval '1 day') where title in ('Open museum', 'Shut for repairs', 'Gone')",
+      );
+      return res.rows;
+    });
+    expect(rows).toEqual([
+      { title: "Open museum", opening_hours: { weekly: { tue: [["10:00", "17:00"]] } }, hours_note: "closed Mondays" },
+    ]);
+  });
+
+  it("only accepts the known business statuses, and defaults to open", async () => {
+    await expect(
+      db.query(
+        "insert into public.activities (source, external_id, title, business_status) values ('seed', 'odd', 'Odd', 'maybe')",
+      ),
+    ).rejects.toThrow(/business_status/);
+    const res = await db.query<{ business_status: string }>(
+      "insert into public.activities (source, external_id, title) values ('seed', 'plain', 'Plain') returning business_status",
+    );
+    expect(res.rows[0].business_status).toBe("operational");
   });
 });
 
