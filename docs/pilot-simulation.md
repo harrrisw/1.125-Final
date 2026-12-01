@@ -1,6 +1,6 @@
 # Simulated pilot: findings
 
-**Run 2026-11-30.** In place of real participants, 26 synthetic students used the real app for two weeks of simulated time (Mon Dec 7 to Sun Dec 20), then had four more days to answer "Did it happen?". This page gives the findings. The full data report, with every table, is [evals/pilot-sim/results/2026-11-30/report.md](../evals/pilot-sim/results/2026-11-30/report.md), and the raw results sit next to it.
+**Run 2026-11-30.** In place of real participants, 26 synthetic students used the real app for two weeks of simulated time (Mon Dec 7 to Sun Dec 20), then had four more days to answer "Did it happen?". This page gives the findings; [case-studies.md](case-studies.md) follows six of the students through their two weeks. The full data report, with every table, is [evals/pilot-sim/results/2026-11-30/report.md](../evals/pilot-sim/results/2026-11-30/report.md), and the raw results sit next to it.
 
 Everything here is synthetic. It shows how the app and the pilot's measurements behave with a varied cohort, not how real students would behave.
 

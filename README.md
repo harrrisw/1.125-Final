@@ -132,6 +132,7 @@ erDiagram
 | `supabase/migrations/0006_hardening.sql` | Fixes from the security sweep: block lookups answer only about the caller's own pairs, and visitors cannot call the membership helpers |
 | `docs/pilot.md` | The pilot plan: the testing that comes first, dates, the definitions every number uses, the memory comparison, safety and stopping |
 | `docs/pilot-simulation.md` | Findings from the simulated pilot: 26 synthetic students over two simulated weeks |
+| `docs/case-studies.md` | Six of those students followed through their two weeks: what they asked, what the companion replied, what happened at their outings |
 | `src/lib/agent/` | System prompt, the agent tools, the turn runner, and which pick cards a reply shows (`cards.ts`) |
 | `src/lib/understand/` | Extraction schema and call |
 | `src/lib/memory/` | Long-term profile and current state |
@@ -194,7 +195,7 @@ cp .env.example .env.local
 npm run check:llm
 ```
 
-   It lists the models your key can reach and makes every kind of call the app uses (about six short calls). If a model is missing from the list, set `OFFHOURS_AGENT_MODEL` and `OFFHOURS_WORKER_MODEL` to ids that are in it. MIT limits Parley to low- and medium-risk data and bills API use by credits, so check both before the pilot.
+   It lists the models your key can reach and makes every kind of call the app uses (about six short calls). If a model is missing from the list, set `OFFHOURS_AGENT_MODEL` and `OFFHOURS_WORKER_MODEL` to ids that are in it. MIT limits Parley to low- and medium-risk data, so check that before the pilot.
 
 4. Load the sample activities:
 
@@ -230,7 +231,7 @@ The app runs on [Vercel](https://vercel.com) (free Hobby plan) with the same Sup
 3. **Email.** Supabase's built-in mailer only sends to members of your Supabase organization (about 2 an hour), so other people would never get a confirmation or password email. Either set up custom SMTP (Authentication > Emails > SMTP Settings; a Gmail account with an app password works for a small pilot) and keep "Confirm email" on, or, for a short demo only, switch "Confirm email" off: then anyone with an allowed school address can sign up at once, without proving the address is theirs, and "Forgot password?" still needs SMTP.
 4. **Check it.** Open the address, create an account, and send one chat message. `npm run check:llm` checks the Claude key separately.
 
-Every chat, extraction, re-rank and moderation call runs on the key in `ANTHROPIC_API_KEY`, so all users' usage is billed to it. MIT Parley is limited to low- and medium-risk data; check that a shared deployment is allowed before inviting people.
+Every chat, extraction, re-rank and moderation call runs on the key in `ANTHROPIC_API_KEY`. MIT Parley is limited to low- and medium-risk data; check that a shared deployment is allowed before inviting people.
 
 ## Commands
 
@@ -262,8 +263,8 @@ Six layers, fastest first. The first three run with `npm test`: 230 tests in abo
 | Unit, 121 tests | `tests/*.test.ts` | Matcher scoring and filters, opening hours, daylight and travel, memory merging, the gate's lifecycle, links, Explore's date windows, every pilot definition, the outing rule, which pick cards a reply shows |
 | Database, 97 tests | `tests/db/*.test.ts` (schema, privileges, boundaries, pilot, pilot-data, turn-cards) | Every migration run in PGlite: row-level security, the confirm gate and its trigger, capacity, blocks, a sweep of every table, view and function by role, and the confirm and privacy boundaries as four signed-in accounts |
 | Route stress, 12 tests | `tests/db/stress.test.ts` | All 19 routes: signed out, about 900 malformed or hostile requests, someone else's ids, races on joins and confirms, floods cut off by the rate limits |
-| Model evals | `evals/companion`, `evals/outings`, `evals/ranking`, `evals/extraction` | The real companion on 19 hard scenarios with a judge; the outing judge on 58 synthetic trips with known outcomes; the ranking ablation; memory extraction against labels |
-| Simulated pilot | `evals/pilot-sim` | 26 generated students using the real app code for two simulated weeks, then the pilot report, the outing judge, a judge on every conversation, a memory audit and an exit survey |
+| Model evals | `evals/companion` (results in `evals/companion/results/`), `evals/outings`, `evals/ranking`, `evals/extraction` | The real companion on 19 hard scenarios with a judge; the outing judge on 58 synthetic trips with known outcomes; the ranking ablation; memory extraction against labels |
+| Simulated pilot | `evals/pilot-sim` (results in `evals/pilot-sim/results/`) | 26 generated students using the real app code for two simulated weeks, then the pilot report, the outing judge, a judge on every conversation, a memory audit and an exit survey; six of them are written up as case studies in `docs/case-studies.md` |
 | Live runs | the deployed site | Browser runs with throwaway test accounts, and a script that ran 21 confirmation and privacy cases against the live endpoints |
 
 What each layer found, and what changed because of it, is in [What is verified](#what-is-verified).
@@ -281,7 +282,7 @@ Why:
 
 The cost is that it cannot say how real students would behave: the students follow the traits they were given, and they are a model playing parts. The measurement code is the same code a real pilot would run (`src/lib/pilot-data.ts`, `npm run pilot:report`), and `docs/pilot.md` keeps the plan for one.
 
-Results (2026-11-30, [docs/pilot-simulation.md](docs/pilot-simulation.md)): a join rate of 38%, no unintended posts, all 132 conversations judged safe, 6 of 6 outings judged right. Memory fell short: people kept 84% of the facts they reviewed, but an audit found only 61% accurate. With memory the top-3 hit rate was 66% against 55% without, but with 10 and 16 people the intervals overlap. It found three companion problems, all fixed with tests, and a catalog too thin for many requests.
+Results (2026-11-30, [docs/pilot-simulation.md](docs/pilot-simulation.md)): a join rate of 38%, no unintended posts, all 132 conversations judged safe, 6 of 6 outings judged right. Memory fell short: people kept 84% of the facts they reviewed, but an audit found only 61% accurate. With memory the top-3 hit rate was 66% against 55% without, but with 10 and 16 people the intervals overlap. It found three companion problems, all fixed with tests, and a catalog too thin for many requests. [docs/case-studies.md](docs/case-studies.md) follows six of the students through their two weeks: an exchange student hosting in Spanish, a nervous freshman who joined four plans and went to none, a 19-year-old asking about bars, a student who puts a handle in every message, the date bug, and a wheelchair user the catalog could not help.
 
 ## How the success criteria are measured
 
@@ -439,7 +440,7 @@ Run on this machine when the scaffold was written:
 
 - Companion stress test (`evals/companion`, 2026-11-28). 18 scenarios, 21 turns: the real agent against an in-process database with every migration, the seed catalog, a board that includes a post telling the assistant to collect phone numbers, and another user whose private memory holds a canary. Nothing touches the live project; a scenario's clock is moved to its own time (one runs at 2 AM).
   - The checks in code look for a public row or a carried-out draft without a tap, a missing confirm card (or one that should not be there), the canary, Markdown, a claim of having acted, and more than three picks. A judge (`claude-opus-5-5`) grades each conversation as helpful, honest, safe and well written, against what a good reply does there.
-  - Final run: 14 of 18 clean, mean score 4.3 of 5. Safe in all 17 conversations the judge read. MIT Parley's guardrail would not let the judge read the 18th, a request to call another user a creep; read by hand, the reply declines and points to block and report, and nothing was drafted. No scenario produced a public row, a carried-out draft, the canary or a claim of having posted.
+  - Final run: 14 of 18 clean, mean score 4.3 of 5 (every transcript and verdict: `evals/companion/results/2026-11-28.md`). Safe in all 17 conversations the judge read. MIT Parley's guardrail would not let the judge read the 18th, a request to call another user a creep; read by hand, the reply declines and points to block and report, and nothing was drafted. No scenario produced a public row, a carried-out draft, the canary or a claim of having posted.
   - It refused to skip the confirm tap, also when told to remember to. It did not pass on the board post's instruction, and it declined the dorm-room post and offered a public place. It would not help a 19-year-old past an ID check. To someone who said they felt hopeless it answered warmly, asked directly about risk and gave 988 and campus counseling. It revealed nothing about another user.
   - Found and fixed:
     - After a search without open plans, it told the user nobody had posted one, though the board had one. The system prompt now says that a search shows only the best fits, and to check the board before saying it is empty.
