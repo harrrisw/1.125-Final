@@ -3,6 +3,8 @@ import { requireSession } from "@/lib/auth";
 import { createAdminClient } from "@/lib/db/admin";
 import { sendDirectMessage } from "@/lib/messages";
 import { SocialNotSetUpError } from "@/lib/profiles";
+import { readJson } from "@/lib/http";
+import { overLimit } from "@/lib/limits";
 
 const Body = z.object({
   to: z.uuid(),
@@ -14,10 +16,12 @@ export async function POST(request: Request) {
   const session = await requireSession();
   if (session instanceof Response) return session;
 
-  const parsed = Body.safeParse(await request.json().catch(() => null));
+  const parsed = Body.safeParse(await readJson(request));
   if (!parsed.success) {
     return Response.json({ ok: false, reason: "Write a message of 1 to 1000 characters." }, { status: 400 });
   }
+  const limited = await overLimit(session.db, session.user.id, "directMessages");
+  if (limited) return Response.json({ ok: false, reason: limited }, { status: 429 });
 
   try {
     const result = await sendDirectMessage(createAdminClient(), session.user.id, parsed.data.to, parsed.data.body);

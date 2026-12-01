@@ -8,6 +8,35 @@ import { COMMUNITY } from "@/lib/config";
 
 export type CheckinAnswer = "went" | "skipped" | "cancelled";
 
+export type OutingVerdict = "successful" | "not_successful" | "unclear";
+export type Attended = "yes" | "no" | "unclear";
+
+/**
+ * The outing definition, given who attended: successful when at least two
+ * members went and at least one of them joined rather than hosted. Unclear
+ * while the people whose attendance is unknown could still make it a success.
+ */
+export function verdictFromAttendance(people: { role: "host" | "member"; went: Attended }[]): OutingVerdict {
+  const yes = people.filter((p) => p.went === "yes");
+  if (yes.length >= 2 && yes.some((p) => p.role === "member")) return "successful";
+  const possible = people.filter((p) => p.went !== "no");
+  if (possible.length >= 2 && possible.some((p) => p.role === "member")) return "unclear";
+  return "not_successful";
+}
+
+/**
+ * What the "Did it happen?" answers alone say about one outing. "I went" is
+ * yes; the other two answers are no; no answer is unknown. Also not
+ * successful: nobody says they went and someone says it didn't happen.
+ */
+export function ruleVerdict(members: { role: "host" | "member"; answer?: CheckinAnswer | null }[]): OutingVerdict {
+  const went = members.some((m) => m.answer === "went");
+  if (!went && members.some((m) => m.answer === "cancelled")) return "not_successful";
+  return verdictFromAttendance(
+    members.map((m) => ({ role: m.role, went: m.answer === "went" ? "yes" : m.answer ? "no" : "unclear" })),
+  );
+}
+
 export interface PilotData {
   window: { from: Date; to: Date };
   /** Pilot accounts: everyone signed up by the end, minus the team's and test accounts. */
@@ -73,7 +102,12 @@ export interface PilotReport {
   hosts: number;
   outings: number;
   successfulOutings: number;
+  /** Not successful: the answers rule it out. */
+  notSuccessfulOutings: number;
+  /** Of those, the ones where nobody went and someone said it didn't happen. */
   cancelledOutings: number;
+  /** Not enough answers to tell. */
+  unclearOutings: number;
   checkinResponse: Rate;
   arms: ArmResult[];
   memoryKept: Rate;
@@ -117,8 +151,8 @@ export function computePilotReport(d: PilotData): PilotReport {
   const membersOf = new Map<string, PilotData["memberships"]>();
   for (const m of d.memberships) membersOf.set(m.postId, [...(membersOf.get(m.postId) ?? []), m]);
   const answerOf = new Map(d.checkins.map((c) => [`${c.postId}|${c.userId}`, c.answer]));
+  const verdicts: Record<OutingVerdict, number> = { successful: 0, not_successful: 0, unclear: 0 };
   let outings = 0;
-  let successful = 0;
   let cancelled = 0;
   let asked = 0;
   let answered = 0;
@@ -130,10 +164,8 @@ export function computePilotReport(d: PilotData): PilotReport {
     const answers = members.map((m) => ({ role: m.role, answer: answerOf.get(`${p.id}|${m.userId}`) }));
     asked += members.length;
     answered += answers.filter((a) => a.answer).length;
-    const went = answers.filter((a) => a.answer === "went");
-    // Successful: at least two people say they went, and one of them joined rather than hosted.
-    if (went.length >= 2 && went.some((a) => a.role === "member")) successful++;
-    else if (went.length === 0 && answers.some((a) => a.answer === "cancelled")) cancelled++;
+    verdicts[ruleVerdict(answers)]++;
+    if (!answers.some((a) => a.answer === "went") && answers.some((a) => a.answer === "cancelled")) cancelled++;
   }
 
   // Searches: one set of picks shown in answer to one message.
@@ -182,8 +214,10 @@ export function computePilotReport(d: PilotData): PilotReport {
     joinRateOfSignups: rate(joined.size, cohort.size),
     hosts: hosts.size,
     outings,
-    successfulOutings: successful,
+    successfulOutings: verdicts.successful,
+    notSuccessfulOutings: verdicts.not_successful,
     cancelledOutings: cancelled,
+    unclearOutings: verdicts.unclear,
     checkinResponse: rate(answered, asked),
     arms,
     memoryKept: rate(feedback.confirmed, reviewed),
@@ -216,7 +250,8 @@ export function formatPilotReport(r: PilotReport, window: { from: Date; to: Date
     "",
     `Outings (plans that started in the window and someone joined): ${r.outings}`,
     `  successful (2+ say they went, including a joiner): ${r.successfulOutings}`,
-    `  reported as not happening: ${r.cancelledOutings}`,
+    `  not successful by the answers: ${r.notSuccessfulOutings} (${r.cancelledOutings} reported as not happening)`,
+    `  too few answers to tell: ${r.unclearOutings}`,
     `  "Did it happen?" answered: ${pct(r.checkinResponse)}`,
     "",
     "Top-3 hit rate by ranking version (a pick tapped, drafted or joined within 24 hours):",

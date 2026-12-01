@@ -20,6 +20,9 @@
 # production
 /build
 
+# simulated pilot runs (a kept run goes in evals/pilot-sim/results/)
+/evals/pilot-sim/out/
+
 # misc
 .DS_Store
 *.pem

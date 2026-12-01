@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { logRecEvent } from "@/lib/telemetry";
+import { readJson } from "@/lib/http";
 
 const Body = z
   .object({
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   const session = await requireSession();
   if (session instanceof Response) return session;
 
-  const parsed = Body.safeParse(await request.json().catch(() => null));
+  const parsed = Body.safeParse(await readJson(request));
   if (!parsed.success) return Response.json({ ok: false }, { status: 400 });
 
   await logRecEvent(session.db, session.user.id, {

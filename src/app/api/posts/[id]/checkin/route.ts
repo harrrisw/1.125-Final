@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { CHECKIN_ANSWERS, recordCheckin } from "@/lib/pilot";
+import { readJson } from "@/lib/http";
 
 const Body = z.object({ answer: z.enum(CHECKIN_ANSWERS) });
 
@@ -13,7 +14,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/posts/[id]/
   if (!z.uuid().safeParse(id).success) {
     return Response.json({ ok: false, reason: "Unknown plan." }, { status: 400 });
   }
-  const parsed = Body.safeParse(await request.json().catch(() => null));
+  const parsed = Body.safeParse(await readJson(request));
   if (!parsed.success) {
     return Response.json({ ok: false, reason: "Pick one of the answers." }, { status: 400 });
   }

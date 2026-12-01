@@ -7,7 +7,7 @@ import { rerank, type Pick } from "@/lib/matcher/rerank";
 import { rank, type RankerVariant } from "@/lib/matcher/score";
 import { withVisits } from "@/lib/matcher/visit";
 import { loadState } from "@/lib/memory/state";
-import { logRecEvents, variantFor } from "@/lib/telemetry";
+import { variantFor, type RecEventInput } from "@/lib/telemetry";
 
 /**
  * The matcher, end to end:
@@ -71,26 +71,29 @@ export async function findPicks(
     request: describeRequest(input.lookingFor, input.near),
   });
 
-  await logRecEvents(
-    db,
-    userId,
-    picks.map((p) => ({
-      event: "impression" as const,
-      variant,
-      activityId: p.candidate.kind === "activity" ? p.candidate.id : null,
-      postId: p.candidate.kind === "open_plan" ? p.candidate.id : null,
-      rank: p.rank,
-      score: p.score.total,
-      sourceMessageId: input.sourceMessageId ?? null,
-    })),
-  );
-
   return {
     window,
     variant,
     considered: eligible.length,
     matched: { lookingFor: topic.matched, near: near.matched },
     picks,
+  };
+}
+
+/**
+ * The telemetry row for a pick the person saw. findPicks logs nothing itself:
+ * a turn can search more than once and show only some of the picks
+ * (src/lib/agent/cards.ts), and the hit rate counts only what was shown.
+ */
+export function impressionOf(p: Pick, variant: RankerVariant, sourceMessageId: string | null): RecEventInput {
+  return {
+    event: "impression",
+    variant,
+    activityId: p.candidate.kind === "activity" ? p.candidate.id : null,
+    postId: p.candidate.kind === "open_plan" ? p.candidate.id : null,
+    rank: p.rank,
+    score: p.score.total,
+    sourceMessageId,
   };
 }
 

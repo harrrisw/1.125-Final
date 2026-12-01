@@ -47,6 +47,7 @@ export function ChatView({
     const handle = (e: TurnEvent) => {
       if (e.type === "text") patchReply((m) => ({ ...m, content: m.content + e.delta }));
       else if (e.type === "cards") patchReply((m) => ({ ...m, cards: [...m.cards, ...e.cards] }));
+      else if (e.type === "replace") patchReply((m) => ({ ...m, content: e.text }));
       else if (e.type === "error") setError(e.message);
     };
 

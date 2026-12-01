@@ -15,7 +15,9 @@ export async function POST(_request: Request, ctx: RouteContext<"/api/people/[id
   if (session instanceof Response) return session;
   const them = await target(ctx, session.user.id);
   if (them instanceof Response) return them;
-  await block(session.db, session.user.id, them);
+  if (!(await block(session.db, session.user.id, them))) {
+    return Response.json({ ok: false, reason: "Unknown member." }, { status: 404 });
+  }
   return Response.json({ ok: true });
 }
 

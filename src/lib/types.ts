@@ -162,6 +162,8 @@ export interface SavedPlan {
 export type TurnEvent =
   | { type: "text"; delta: string }
   | { type: "cards"; cards: Card[] }
+  /** Replaces the reply streamed so far, as when a declined request is answered in the app's own words. */
+  | { type: "replace"; text: string }
   | { type: "done"; messageId: string }
   | { type: "error"; message: string };
 

@@ -31,3 +31,37 @@ describe("saved plans in the agent's context", () => {
     expect(buildTurnContext({ ...base, plans: undefined })).not.toContain("saved plans");
   });
 });
+
+describe("the reply after a turn", () => {
+  it("answers a declined request in the app's own words, never a gateway's notice", async () => {
+    const { settleReply, REFUSAL_REPLY, LOST_REPLY } = await import("@/lib/agent/run");
+    const notice = "This request triggered our content moderation guardrails. If you believe this to be a mistake, please contact parley-support@mit.edu.";
+    expect(settleReply(notice, "end_turn")).toBe(REFUSAL_REPLY);
+    expect(settleReply(notice, "refusal")).toBe(REFUSAL_REPLY);
+    expect(settleReply("", "refusal")).toBe(REFUSAL_REPLY);
+    expect(settleReply("  ", "end_turn")).toBe(LOST_REPLY);
+    expect(settleReply("Try the Brattle tonight.", "end_turn")).toBe("Try the Brattle tonight.");
+  });
+});
+
+describe("earlier messages", () => {
+  it("dates a message from an earlier day, so its 'tomorrow' is read from that day", async () => {
+    const { toHistoryParams } = await import("@/lib/agent/run");
+    const msg = (id: string, role: "user" | "assistant", content: string, createdAt: string) => ({ id, role, content, cards: [], createdAt });
+    // Thursday 9:30 PM in Boston.
+    const now = new Date("2026-12-11T02:30:00Z");
+    const params = toHistoryParams(
+      [
+        msg("1", "user", "anything tmrw after 7?", "2026-12-10T02:30:00Z"), // Wednesday 9:30 PM
+        msg("2", "assistant", "The Chinatown walk works tomorrow.", "2026-12-10T02:31:00Z"),
+        msg("3", "user", "still on for tonight?", "2026-12-11T02:00:00Z"), // Thursday
+      ],
+      now,
+    );
+    expect(params).toEqual([
+      { role: "user", content: "[sent Wed, Dec 9, 9:30 PM] anything tmrw after 7?" },
+      { role: "assistant", content: "The Chinatown walk works tomorrow." },
+      { role: "user", content: "still on for tonight?" },
+    ]);
+  });
+});

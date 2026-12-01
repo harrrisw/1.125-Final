@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { moderatePublicText } from "@/lib/safety/moderation";
+import { isMissingReference } from "@/lib/http";
 
 /**
  * Profiles other members can see. Everything on a profile is something the
@@ -102,9 +103,12 @@ export async function haveBlocked(db: SupabaseClient, me: string, them: string):
   return data !== null;
 }
 
-export async function block(db: SupabaseClient, me: string, them: string): Promise<void> {
+/** False when there is no such member. */
+export async function block(db: SupabaseClient, me: string, them: string): Promise<boolean> {
   const { error } = await db.from("blocks").upsert({ blocker_id: me, blocked_id: them }, { ignoreDuplicates: true });
+  if (isMissingReference(error)) return false;
   if (error) throw new Error(`block: ${error.message}`);
+  return true;
 }
 
 export async function unblock(db: SupabaseClient, me: string, them: string): Promise<void> {
@@ -122,14 +126,17 @@ export async function report(
   me: string,
   them: string,
   input: z.infer<typeof ReportSchema>,
-): Promise<void> {
+): Promise<boolean> {
   const { error } = await db.from("reports").insert({
     reporter_id: me,
     reported_user_id: them,
     reason: input.reason,
     dm_message_id: input.dm_message_id ?? null,
   });
+  // No such member, or no such message.
+  if (isMissingReference(error)) return false;
   if (error) throw new Error(`report: ${error.message}`);
+  return true;
 }
 
 const listItem = z.string().trim().min(1).max(40);

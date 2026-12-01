@@ -122,6 +122,7 @@ describe("what the agent can reach", () => {
     sourceMessageId: "m",
     memories: [],
     cards: [],
+    impressions: new Map(),
     now: new Date(),
   };
 

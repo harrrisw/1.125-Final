@@ -4,6 +4,8 @@ import { createAdminClient } from "@/lib/db/admin";
 import { confirmAndExecute } from "@/lib/gate/execute";
 import { PostMoodPayload, PostPlanPayload, planTimeProblem } from "@/lib/gate/actions";
 import { proposeAction } from "@/lib/gate/propose";
+import { readJson } from "@/lib/http";
+import { overLimit } from "@/lib/limits";
 
 const Body = z.discriminatedUnion("type", [
   z.object({ type: z.literal("post_mood"), payload: PostMoodPayload }),
@@ -20,7 +22,7 @@ export async function POST(request: Request) {
   const session = await requireSession();
   if (session instanceof Response) return session;
 
-  const parsed = Body.safeParse(await request.json().catch(() => null));
+  const parsed = Body.safeParse(await readJson(request));
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const field = issue?.path.at(-1);
@@ -34,6 +36,9 @@ export async function POST(request: Request) {
             : "Check the post and try again.";
     return Response.json({ ok: false, reason }, { status: 400 });
   }
+
+  const limited = await overLimit(session.db, session.user.id, "posts");
+  if (limited) return Response.json({ ok: false, reason: limited }, { status: 429 });
 
   if (parsed.data.type === "post_plan") {
     // Refuse before a draft exists, so a typo does not leave a failed draft behind.

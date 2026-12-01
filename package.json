@@ -14,6 +14,11 @@
     "set-password": "tsx --env-file=.env.local scripts/set-password.ts",
     "eval:ranking": "tsx evals/ranking/run.ts",
     "eval:extraction": "tsx --env-file=.env.local evals/extraction/run.ts",
+    "eval:outings:generate": "tsx --env-file=.env.local evals/outings/generate.ts",
+    "eval:outings": "tsx --env-file=.env.local evals/outings/run.ts",
+    "eval:companion": "tsx --env-file=.env.local evals/companion/run.ts",
+    "sim:personas": "tsx --env-file=.env.local evals/pilot-sim/personas.ts",
+    "sim:pilot": "tsx --env-file=.env.local evals/pilot-sim/run.ts",
     "pilot:report": "tsx --env-file=.env.local scripts/pilot-report.ts"
   },
   "dependencies": {

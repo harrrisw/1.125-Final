@@ -3,6 +3,8 @@ import { runTurn } from "@/lib/agent/run";
 import { requireSession } from "@/lib/auth";
 import { describeLlmError } from "@/lib/llm/client";
 import type { TurnEvent } from "@/lib/types";
+import { readJson } from "@/lib/http";
+import { overLimit } from "@/lib/limits";
 
 export const maxDuration = 120;
 
@@ -16,10 +18,12 @@ export async function POST(request: Request) {
   const session = await requireSession();
   if (session instanceof Response) return session;
 
-  const parsed = Body.safeParse(await request.json().catch(() => null));
+  const parsed = Body.safeParse(await readJson(request));
   if (!parsed.success) {
     return Response.json({ error: "Send a message of 1 to 2000 characters." }, { status: 400 });
   }
+  const limited = await overLimit(session.db, session.user.id, "chat");
+  if (limited) return Response.json({ error: limited }, { status: 429 });
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({

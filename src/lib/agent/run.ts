@@ -1,15 +1,28 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { choosePicks, type PickCard } from "@/lib/agent/cards";
 import { buildTurnContext, SYSTEM_PROMPT } from "@/lib/agent/prompt";
 import { buildAgentTools, type ToolContext } from "@/lib/agent/tools";
 import { insertMessage, loadMessages, loadRecentDrafts } from "@/lib/chat/store";
-import { HISTORY_MESSAGES, MODELS, RECALL_LIMIT } from "@/lib/config";
+import { COMMUNITY, HISTORY_MESSAGES, MODELS, RECALL_LIMIT } from "@/lib/config";
 import { listSavedPlans } from "@/lib/itineraries";
 import { anthropic, messageThreadParams, refusalFallbackParams } from "@/lib/llm/client";
 import { addFacts, dedupeFacts, listMemory, recall } from "@/lib/memory/profile";
 import { hasSignal, loadState, mergeState, saveState } from "@/lib/memory/state";
+import { logRecEvents } from "@/lib/telemetry";
 import type { Card, ChatMessage, CurrentState, TurnEvent } from "@/lib/types";
 import { extractTurn } from "@/lib/understand/extract";
+import { localToday } from "@/lib/when";
+
+const sentAt = (iso: string) =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: COMMUNITY.timezone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
 
 /**
  * One chat turn: Understand -> Remember -> Recall -> Agent (Match, Offer).
@@ -26,11 +39,40 @@ export interface RunTurnInput {
 
 const MAX_AGENT_ITERATIONS = 8;
 
-/** Prior turns as plain text. The API needs the first message to be from the user. */
-export function toHistoryParams(history: ChatMessage[]): Anthropic.Beta.BetaMessageParam[] {
+export const REFUSAL_REPLY =
+  "I can't help with that one. If someone here has made you uncomfortable, you can block or report them from their profile. Otherwise, want some ideas for what to do with your free time?";
+export const LOST_REPLY = "I got a bit lost there. Could you say that again?";
+// MIT Parley's guardrail answers a blocked request with its own notice, naming its support address.
+const GATEWAY_NOTICE = /content moderation guardrails|parley-support@/i;
+
+/**
+ * The reply to show and save, given what streamed. A declined request gets
+ * the app's own words: the model's refusal, or a gateway's notice, would
+ * otherwise reach the user as is (evals/companion found Parley's).
+ */
+export function settleReply(reply: string, stopReason: string | null): string {
+  if (stopReason === "refusal" || GATEWAY_NOTICE.test(reply)) return REFUSAL_REPLY;
+  if (reply.trim() === "") return LOST_REPLY;
+  return reply;
+}
+
+/**
+ * Prior turns as plain text. The API needs the first message to be from the
+ * user. A user message from an earlier day starts with when it was sent, so
+ * "tonight" or "tomorrow" in it is read from that day (evals/pilot-sim found
+ * the companion reading last night's "tomorrow" as today's).
+ */
+export function toHistoryParams(history: ChatMessage[], now = new Date()): Anthropic.Beta.BetaMessageParam[] {
+  const today = localToday(now);
   const params: Anthropic.Beta.BetaMessageParam[] = history
     .filter((m) => m.content.trim().length > 0)
-    .map((m) => ({ role: m.role, content: m.content }));
+    .map((m) => ({
+      role: m.role,
+      content:
+        m.role === "user" && localToday(new Date(m.createdAt)) !== today
+          ? `[sent ${sentAt(m.createdAt)}] ${m.content}`
+          : m.content,
+    }));
   while (params.length > 0 && params[0].role !== "user") params.shift();
   return params;
 }
@@ -103,6 +145,7 @@ export async function runTurn({ db, userId, text, emit }: RunTurnInput): Promise
     sourceMessageId: userMessage.id,
     memories: memories.map((m) => `[${m.kind}] ${m.content}`),
     cards: [],
+    impressions: new Map(),
     now,
   };
 
@@ -115,7 +158,7 @@ export async function runTurn({ db, userId, text, emit }: RunTurnInput): Promise
     system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
     tools: buildAgentTools(ctx),
     messages: [
-      ...toHistoryParams(history),
+      ...toHistoryParams(history, now),
       {
         role: "user",
         content: `${buildTurnContext({ now, state, memories, history, drafts, plans })}\n\n${text}`,
@@ -129,11 +172,11 @@ export async function runTurn({ db, userId, text, emit }: RunTurnInput): Promise
   let cardsSent = 0;
   let stopReason: string | null = null;
 
+  // Pick cards wait for the finished reply, which decides which of them to show.
   const flushCards = () => {
-    if (ctx.cards.length > cardsSent) {
-      emit({ type: "cards", cards: ctx.cards.slice(cardsSent) });
-      cardsSent = ctx.cards.length;
-    }
+    const fresh = ctx.cards.slice(cardsSent).filter((c) => c.type !== "pick");
+    cardsSent = ctx.cards.length;
+    if (fresh.length > 0) emit({ type: "cards", cards: fresh });
   };
   const say = (delta: string) => {
     reply += delta;
@@ -155,14 +198,21 @@ export async function runTurn({ db, userId, text, emit }: RunTurnInput): Promise
   }
   flushCards();
 
-  if (reply.trim() === "") {
-    say(
-      stopReason === "refusal"
-        ? "I can't help with that one. Want some ideas for what to do with your free time instead?"
-        : "I got a bit lost there. Could you say that again?",
-    );
+  const settled = settleReply(reply, stopReason);
+  if (reply.trim() === "") say(settled);
+  else if (settled !== reply) {
+    reply = settled;
+    emit({ type: "replace", text: reply });
   }
 
-  const saved = await insertMessage(db, userId, "assistant", reply, [...noted, ...ctx.cards]);
+  const picks = choosePicks(
+    ctx.cards.filter((c): c is PickCard => c.type === "pick"),
+    reply,
+  );
+  if (picks.length > 0) emit({ type: "cards", cards: picks });
+  await logRecEvents(db, userId, picks.flatMap((c) => ctx.impressions.get(c.candidateId) ?? []));
+
+  const cards = [...noted, ...ctx.cards.filter((c) => c.type !== "pick"), ...picks];
+  const saved = await insertMessage(db, userId, "assistant", reply, cards);
   emit({ type: "done", messageId: saved.id });
 }

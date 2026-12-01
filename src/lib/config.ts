@@ -3,6 +3,8 @@ export const MODELS = {
   agent: process.env.OFFHOURS_AGENT_MODEL ?? "claude-opus-5-5",
   /** High-volume structured calls: extraction, re-rank, moderation, tagging. */
   worker: process.env.OFFHOURS_WORKER_MODEL ?? "claude-haiku-5-5",
+  /** Judges evals and outings. Low volume, so the strongest model. */
+  judge: process.env.OFFHOURS_JUDGE_MODEL ?? "claude-opus-5-5",
 };
 
 /** The pilot is one community. Everything location-based is relative to this. */

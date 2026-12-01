@@ -6,8 +6,8 @@ import { formatDay, formatTravel, formatWhen } from "@/lib/format";
 import { confirmCardFor, proposeAction } from "@/lib/gate/propose";
 import { savePlan } from "@/lib/itineraries";
 import { eagerToolInput } from "@/lib/llm/client";
-import { findPicks } from "@/lib/matcher";
-import { logRecEvent } from "@/lib/telemetry";
+import { findPicks, impressionOf } from "@/lib/matcher";
+import { logRecEvent, type RecEventInput } from "@/lib/telemetry";
 import type { Card } from "@/lib/types";
 
 /**
@@ -50,6 +50,8 @@ export interface ToolContext {
   memories: string[];
   /** Cards produced by tools during this turn, in order. */
   cards: Card[];
+  /** An impression for each pick card, by candidate id; the turn logs those for the cards its reply shows. */
+  impressions: Map<string, RecEventInput>;
   now: Date;
 }
 
@@ -110,11 +112,12 @@ export function buildAgentTools(ctx: ToolContext) {
           sourceMessageId: ctx.sourceMessageId,
           now: ctx.now,
         });
-        const shown = new Set(ctx.cards.flatMap((c) => (c.type === "pick" ? [c.candidateId] : [])));
+        const carded = new Set(ctx.cards.flatMap((c) => (c.type === "pick" ? [c.candidateId] : [])));
         for (const p of result.picks) {
-          // A later search in the same turn can return the same place; show it once.
-          if (shown.has(p.candidate.id)) continue;
-          shown.add(p.candidate.id);
+          // A later search in the same turn can return the same place; it gets one card.
+          if (carded.has(p.candidate.id)) continue;
+          carded.add(p.candidate.id);
+          ctx.impressions.set(p.candidate.id, impressionOf(p, result.variant, ctx.sourceMessageId));
           ctx.cards.push({
             type: "pick",
             candidateId: p.candidate.id,

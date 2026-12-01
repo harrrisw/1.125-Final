@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireSession } from "@/lib/auth";
 import { confirmMemory, deleteMemory, updateMemory } from "@/lib/memory/profile";
+import { readJson } from "@/lib/http";
 
 const Patch = z.union([
   z.object({ content: z.string().trim().min(1).max(500) }),
@@ -13,7 +14,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/memory/[id
   if (session instanceof Response) return session;
 
   const { id } = await ctx.params;
-  const parsed = Patch.safeParse(await request.json().catch(() => null));
+  const parsed = Patch.safeParse(await readJson(request));
   if (!z.uuid().safeParse(id).success || !parsed.success) {
     return Response.json({ error: "Nothing to change." }, { status: 400 });
   }
