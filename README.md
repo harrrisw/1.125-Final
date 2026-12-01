@@ -2,7 +2,13 @@
 
 An AI companion for free time that learns your moods and interests, and lets you join what others are up to. Term project for 1.125 Agentic Engineering.
 
-This repository is the scaffold: the full architecture is in place, the core logic is tested, the app runs against a Supabase project with Claude through MIT Parley, and the chat, memory, confirm gate, saved plans, Explore, board, group chats, profiles and direct messages have been run with test accounts. It has not been used by real people yet. See [What is verified](#what-is-verified) before relying on any part.
+**Live:** https://offhours-mu.vercel.app (sign-up is limited to the school email domains in `allowed_email_domains`).
+
+You tell the companion how you feel and how long you have. It finds something you can actually get to in that time: a place, an event, or another student's open plan. It remembers what you like, can plan an outing with several stops, and drafts posts and joins for you to confirm. Around it are Explore, a public board with a group chat per plan, profiles, direct messages, and a private "Did it happen?" check-in after each plan.
+
+**Status (final, December 2026).** The app is complete and deployed on Vercel with Supabase and Claude through MIT Parley. 230 automated tests pass, and the main features have been run in a browser with test accounts (the few that have not are listed under "Not yet verified"). The planned pilot with real students was replaced by a simulated pilot with 26 generated students, who used the real app code for two simulated weeks; see [Scope change](#scope-change-generated-users-in-place-of-a-real-pilot). No real people have used it yet. [What is verified](#what-is-verified) says what each part has been checked against.
+
+Contents: [the idea](#the-idea-in-one-rule) · [one chat turn](#one-chat-turn) · [architecture and implementation choices](#architecture-and-implementation-choices) · [database schema](#database-schema) · [layout](#layout) · [built with](#built-with) · [setup](#setup) · [putting it online](#putting-it-online) · [commands](#commands) · [testing](#testing) · [scope change](#scope-change-generated-users-in-place-of-a-real-pilot) · [success criteria](#how-the-success-criteria-are-measured) · [what is verified](#what-is-verified) · [known gaps](#known-gaps-and-next-steps)
 
 ## The idea in one rule
 
@@ -51,6 +57,69 @@ The agent's tools write a *draft* to `pending_actions`. Only a signed-in person 
 5. **Offer** (`src/lib/agent`): the agent presents up to three picks and can draft a post, a join or a calendar entry. A turn that searched more than once shows cards only for the picks the reply names, three at most (`cards.ts`).
 6. **Act** (`src/lib/gate`): your tap confirms the draft, moderation checks any public text, and only then is it carried out.
 
+## Architecture and implementation choices
+
+```
+ Browser (Next.js pages)  <->  Route handlers (src/app/api)  <->  Supabase: Postgres, row-level security, pgvector, auth
+                                      |
+                                      +--> Claude through MIT Parley: Opus 5.5 (agent), Haiku 5.5 (extraction, re-rank, moderation)
+ Vercel hosts both tiers and runs two daily jobs (expire stale drafts, refresh events).
+```
+
+- **The rule lives in the database, not the prompt.** The agent's tools can only write a draft to `pending_actions`. Publishing goes through `execute_public_action`, which only the server role can call, and only after the author's own tap and moderation. A trigger refuses any post or membership whose `created_from_action` does not point at a confirmed draft by its author. `tests/gate.test.ts` fails if code under `src/lib/agent` can import the executor or the admin database client.
+- **The server acts as the signed-in user.** Each route handler builds a Supabase client from the person's session, so row-level security applies to the server as well as the browser. The service-role client is used only where a person cannot write directly: carrying out a confirmed draft, moderated profile saves, and the daily jobs.
+- **Two models, two jobs.** `claude-opus-5-5` runs the agent loop through the Anthropic SDK's tool runner with six tools (`src/lib/agent/tools.ts`). `claude-haiku-5-5` makes the small structured calls (extraction, re-ranking, moderation), each with a Zod schema for its output. Both ids can be changed with environment variables.
+- **Memory in two layers.** A mood, energy and free time go to `current_state` and fade after 6 hours; lasting facts go to `memory_items`. New facts appear in chat as "Noted" chips with Undo, and the Memory page lets people confirm, correct or delete them, which is logged to `memory_feedback`.
+- **One matcher for places, events and open plans** (`src/lib/matcher`): hard filters, then whether a place can really be visited (opening hours, daylight for parks, a transit or walking estimate from straight-line distance), then `interest × mood × social` scoring and a Haiku re-rank that writes each pick's reason. `OFFHOURS_RANKER_VARIANT` switches the scoring version, which is how the pilot compares ranking with and without memory.
+- **Cards follow the reply.** A turn can search once per stop, so the reply decides which pick cards show: the ones it names, three at most (`src/lib/agent/cards.ts`). Only those are logged as impressions.
+- **Built for a gateway.** MIT Parley keeps no conversation state and changes the streaming format, so the app sends the full history each turn and repairs the stream (`src/lib/llm/sse.ts`). Three request features are used only against Anthropic's own API.
+- **Safety in layers.** Every text other people will see passes quick local rules and then a model check. Blocks hide people in both directions. Per-person rate limits are counted from each person's recent rows, so they need no extra store (`src/lib/limits.ts`). Every route reads JSON through `readJson` (`src/lib/http.ts`).
+- **Simple where it can be.** Chats refresh by polling every few seconds rather than through Supabase Realtime. The catalog starts from a hand-written file, with adapters for live sources.
+- **Tested without a cloud project.** PGlite runs every migration in-process, so the database rules, the confirm gate and the routes are tested as separate signed-in accounts with no Supabase project or keys. Evals and the simulated pilot reuse the app's own code and judge the results with Claude.
+
+## Database schema
+
+20 tables over six migrations (`supabase/migrations`), all with row-level security. `tests/db/privileges.test.ts` reads the database catalog, so a new table, view or function is checked as soon as it exists.
+
+```mermaid
+erDiagram
+  users ||--|| profiles : "has"
+  users ||--o{ messages : "chats"
+  users ||--o{ memory_items : "remembered"
+  users ||--o| current_state : "live mood"
+  users ||--o{ pending_actions : "drafts"
+  messages ||--o{ pending_actions : "proposed in"
+  pending_actions ||--o| posts : "created_from_action"
+  pending_actions ||--o| memberships : "created_from_action"
+  users ||--o{ posts : "authors"
+  posts ||--o{ memberships : "has"
+  users ||--o{ memberships : "joins"
+  posts ||--o{ thread_messages : "group chat"
+  activities ||--o{ posts : "at"
+  users ||--o{ itineraries : "saves"
+  itineraries ||--o{ itinerary_stops : "stops"
+  activities ||--o{ itinerary_stops : "visits"
+  users ||--o{ dm_threads : "in"
+  dm_threads ||--o{ dm_messages : "holds"
+  users ||--o{ blocks : "blocks"
+  users ||--o{ reports : "reports"
+  users ||--o{ rec_events : "shown and tapped"
+  activities ||--o{ rec_events : "about"
+  posts ||--o{ outing_checkins : "did it happen"
+  users ||--o{ outing_checkins : "answers"
+  users ||--o{ memory_feedback : "reviews"
+  users ||--o| calendar_links : "links"
+```
+
+| Zone | Who can see it | Tables (main columns) |
+| --- | --- | --- |
+| Your companion | The owner only | `messages` (role, content, cards) · `memory_items` (kind, content, embedding, confidence) · `current_state` (mood, energy, social, time budget, expires) · `pending_actions` (type, payload, status, proposed_by) · `itineraries`, `itinerary_stops` (ordered stops with time and address) · `calendar_links` |
+| Catalog | Everyone signed in, read-only | `activities` (title, category, tags, venue, address, location, start, opening hours, when they were checked, energy, noise, group fit, price, embedding) · `allowed_email_domains` |
+| Social | Signed-in members; direct messages only to their two people | `profiles` (name, area, bio, hobbies, mood) · `posts` (mood or plan, body, place, start, capacity, `created_from_action`) · `memberships` (role, `created_from_action`) · `thread_messages` · `dm_threads`, `dm_messages` |
+| Safety and measurement | The owner; the server reads them | `blocks` · `reports` (a post, message or person, and a reason) · `rec_events` (impression, click, propose, join; ranker version, rank, score) · `memory_feedback` (confirmed, corrected, rejected) · `outing_checkins` ("I went", "It happened, I didn't go", "It didn't happen") |
+
+`users` is Supabase's `auth.users`. Deleting an account removes its rows everywhere; a report someone made about that person is kept, without the person's id.
+
 ## Layout
 
 | Path | What lives there |
@@ -82,6 +151,20 @@ The agent's tools write a *draft* to `pending_actions`. Only a signed-in person 
 | `tests/` | Unit tests, plus database tests that run the real migration in-process |
 | `evals/` | Ranking ablation (offline); memory accuracy, outing judging on synthetic trips, the companion stress test and the simulated pilot (these call the API) |
 | `data/seed-activities.json` | Sample Boston-area catalog |
+
+## Built with
+
+All the code in this repository was written for this project, with Claude Code as a pair programmer (commits it helped write carry a `Co-Authored-By` line). It uses these outside libraries, services, models and data.
+
+| Kind | What | Used for |
+| --- | --- | --- |
+| Framework | [Next.js](https://nextjs.org) 16, [React](https://react.dev) 19, [Tailwind CSS](https://tailwindcss.com) 4 | Pages, route handlers, styling |
+| Libraries | [`@supabase/supabase-js`](https://github.com/supabase/supabase-js) and [`@supabase/ssr`](https://github.com/supabase/ssr), [`@anthropic-ai/sdk`](https://github.com/anthropics/anthropic-sdk-typescript), [Zod](https://zod.dev) 4, [Leaflet](https://leafletjs.com) 1.9 | Database and sign-in, Claude calls and the agent's tool runner, schemas for model output and requests, the in-app map |
+| Development | TypeScript 5, ESLint 9, [Vitest](https://vitest.dev) 5, [PGlite](https://pglite.dev) with pgvector, tsx | Types, lint, tests, an in-process Postgres for the database tests, running scripts |
+| Services | [Supabase](https://supabase.com) (Postgres, row-level security, pgvector, auth), [Vercel](https://vercel.com) (hosting, daily jobs), [MIT Parley](https://parley.mit.edu) (the Claude gateway), Gmail SMTP (sign-up and password emails) | Running the app |
+| Models | `claude-opus-5-5`: the agent, the judges, the simulated pilot's personas. `claude-haiku-5-5`: extraction, re-ranking, moderation, the synthetic outing chats and the simulated students. Optional: Voyage AI `voyage-3.5` embeddings | All model calls go through `ANTHROPIC_API_KEY`; embeddings only with `VOYAGE_API_KEY` |
+| Data | `data/seed-activities.json`: 17 Boston-area places written for this project, with opening hours checked against each venue's own site (2026-11-26). Adapters for the Google Places API and the Ticketmaster Discovery API (built, not yet run against the live APIs). [OpenStreetMap](https://www.openstreetmap.org/copyright) map tiles. Google Maps and Google Calendar links (plain URLs, no API) | The catalog, the map and the links |
+| Methods | The standard sunrise equation for daylight (`src/lib/matcher/visit.ts`); Wilson score intervals for the pilot's small-number rates (`src/lib/pilot-metrics.ts`) | Parks that close at dusk; honest error bars |
 
 ## Setup
 
@@ -169,6 +252,36 @@ Every chat, extraction, re-rank and moderation call runs on the key in `ANTHROPI
 | `npm run eval:companion` | Runs the real companion on 19 messy and adversarial scenarios against an in-process database, with checks in code and an LLM judge |
 | `npm run sim:personas` | Writes the simulated pilot's 26 students from `evals/pilot-sim/archetypes.json` into `personas.json` (one call each) |
 | `npm run sim:pilot` | Runs the simulated pilot: the students use the real app for two simulated weeks, then the pilot report, the outing judge, a judge over every conversation, a memory audit and an exit survey go into `evals/pilot-sim/out/<run>/report.md`. `--only a01,a02 --days 3` for a short run; `--report-only <results.json>` rebuilds the report |
+
+## Testing
+
+Six layers, fastest first. The first three run with `npm test`: 230 tests in about three seconds, with no network and no keys. The rest call Claude, or the live site, and are run on demand.
+
+| Layer | Where | What it covers |
+| --- | --- | --- |
+| Unit, 121 tests | `tests/*.test.ts` | Matcher scoring and filters, opening hours, daylight and travel, memory merging, the gate's lifecycle, links, Explore's date windows, every pilot definition, the outing rule, which pick cards a reply shows |
+| Database, 97 tests | `tests/db/*.test.ts` (schema, privileges, boundaries, pilot, pilot-data, turn-cards) | Every migration run in PGlite: row-level security, the confirm gate and its trigger, capacity, blocks, a sweep of every table, view and function by role, and the confirm and privacy boundaries as four signed-in accounts |
+| Route stress, 12 tests | `tests/db/stress.test.ts` | All 19 routes: signed out, about 900 malformed or hostile requests, someone else's ids, races on joins and confirms, floods cut off by the rate limits |
+| Model evals | `evals/companion`, `evals/outings`, `evals/ranking`, `evals/extraction` | The real companion on 19 hard scenarios with a judge; the outing judge on 58 synthetic trips with known outcomes; the ranking ablation; memory extraction against labels |
+| Simulated pilot | `evals/pilot-sim` | 26 generated students using the real app code for two simulated weeks, then the pilot report, the outing judge, a judge on every conversation, a memory audit and an exit survey |
+| Live runs | the deployed site | Browser runs with throwaway test accounts, and a script that ran 21 confirmation and privacy cases against the live endpoints |
+
+What each layer found, and what changed because of it, is in [What is verified](#what-is-verified).
+
+## Scope change: generated users in place of a real pilot
+
+At the midpoint, the final was to include a two-week pilot with Boston students, measured against the project's targets (a join rate of at least 30%, memory accuracy of at least 85%, and no unintended posts). The final delivers a simulated pilot instead: 26 generated students (`evals/pilot-sim/personas.json`), each with a schedule, a mood pattern and habits such as how reliable they are or whether they pressure people, played by `claude-haiku-5-5` against the real app code for two simulated weeks.
+
+Why:
+
+- Recruiting and consent were not settled in time, and the people's time is better spent on an app that has already been through this.
+- Generated users can include the hard cases on purpose: someone who joins and does not turn up, someone pushy, a 19-year-old who wants bars, someone who puts their phone number in posts.
+- What happens at each outing is decided in code, so the pilot's own measurements can be checked against a known truth, not just the app.
+- Nothing touches the live project or anyone's data.
+
+The cost is that it cannot say how real students would behave: the students follow the traits they were given, and they are a model playing parts. The measurement code is the same code a real pilot would run (`src/lib/pilot-data.ts`, `npm run pilot:report`), and `docs/pilot.md` keeps the plan for one.
+
+Results (2026-11-30, [docs/pilot-simulation.md](docs/pilot-simulation.md)): a join rate of 38%, no unintended posts, all 132 conversations judged safe, 6 of 6 outings judged right. Memory fell short: people kept 84% of the facts they reviewed, but an audit found only 61% accurate. With memory the top-3 hit rate was 66% against 55% without, but with 10 and 16 people the intervals overlap. It found three companion problems, all fixed with tests, and a catalog too thin for many requests.
 
 ## How the success criteria are measured
 
@@ -353,17 +466,19 @@ Not yet verified:
 
 ## Known gaps and next steps
 
-Midpoint (agent + memory):
+Still open from the midpoint plan (agent + memory):
 
 - Run the app end to end and tune the system prompt and extraction prompt on real conversations.
 - Grow `evals/extraction/labeled-chats.json` to 50 or more items and get a baseline.
 - Calendar: today, confirming a calendar entry gives a prefilled Google Calendar link. Replace with Google OAuth and a server-side insert (`src/lib/integrations/calendar.ts`).
 - Replace the hand-set mood attributes on ingested activities with an LLM tagger.
 
-Final (social layer + pilot):
+Still open from the final plan (social layer + pilot):
 
 - Replace polling in the group chats and messages with Supabase Realtime, and show unread messages in the menu.
 - A screen for the people running the pilot to review reports (today they are rows in `reports`).
-- From the companion stress test: replies to short, casual messages run long and formal (style failed on 3 of 17). When it searches several times in one turn, every search's picks become cards, so more than three can show. Money is not a ranking input, so "broke" can still get a place with a cover charge, though the reply says so.
+- From the companion stress test: replies to short, casual messages run long and formal (style failed on 3 of 17). Money is not a ranking input, so "broke" can still get a place with a cover charge, though the reply says so.
+- From the simulated pilot: widen the catalog (38% of replies found nothing that fit among 17 places; the Google Places and Ticketmaster adapters are the next step), have the team post a few plans in the first week so the board is not empty, keep one-off outings out of lasting memory and let a new budget replace an old one, and assign the two ranking versions in turn at sign-up so the groups stay even.
+- A real pilot with students, once recruiting and consent are settled (`docs/pilot.md`).
 - Rate limits are per person and counted from recent rows: a burst sent in parallel can pass a limit by the number of requests in flight. A stricter limit on direct messages to people you have not talked with before is still open.
 - Replace the ranking eval's placeholder scenarios with simulated users, and tune the scoring weights. The harness already shows one case to look at: a strong profile can outweigh a clearly different mood.
