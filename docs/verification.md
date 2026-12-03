@@ -4,11 +4,11 @@ How Offhours was tested, what each check found, and what changed because of it. 
 
 ## Six layers of testing
 
-The first three run with `npm test`: 321 tests in about three seconds, with no network and no keys. The rest call Claude, or the live site, and are run on demand.
+The first three run with `npm test`: 334 tests in about three seconds, with no network and no keys. The rest call Claude, or the live site, and are run on demand.
 
 | Layer | Where | What it covers |
 | --- | --- | --- |
-| Unit, 203 tests | `tests/*.test.ts` | Matcher scoring and filters, opening hours, daylight and travel, memory merging, the gate's lifecycle, links, Explore's date windows, every pilot definition, the outing rule, which pick cards a reply shows, the OpenStreetMap and campus-calendar sources, and the web tools: blocked addresses and redirects, which pages may be opened, reading a page, search and weather, and how a reply's cards and links render |
+| Unit, 216 tests | `tests/*.test.ts` | Matcher scoring and filters, opening hours, daylight and travel, memory merging, the gate's lifecycle, links, Explore's date windows, every pilot definition, the outing rule, which pick cards a reply shows, the OpenStreetMap and campus-calendar sources and the refresh job's report, and the web tools: blocked addresses and redirects, which pages may be opened, reading a page, search and weather, and how a reply's cards and links render |
 | Database, 106 tests | `tests/db/*.test.ts` | Every migration run in PGlite: row-level security, the confirm gate and its trigger, capacity, blocks, a sweep of every table, view and function by role, the confirm and privacy boundaries as four signed-in accounts, and the catalog's focused search, retiring and daily refresh |
 | Route stress, 12 tests | `tests/db/stress.test.ts` | All 19 routes: signed out, about 900 malformed or hostile requests, someone else's ids, races on joins and confirms, floods cut off by the rate limits |
 | Model evals | `evals/companion` (results in `evals/companion/results/`), `evals/outings`, `evals/ranking`, `evals/extraction` | The real companion on 19 hard scenarios with a judge; the outing judge on 58 synthetic trips with known outcomes; the ranking comparison; memory extraction against labels |
@@ -199,33 +199,13 @@ First build and checks (2026-11-16):
 
 - First refresh of the live catalog (2026-12-03), after migration 0007 was checked live (the focused search answers, the deployed code's older call still works, and the source rule takes `osm` and `campus` and refuses anything else). It wrote 154 campus events. Reading them through found 16 that should not be offered: 13 MIT athletics listings that all start at 1:00 AM, some repeated over three dates, so the time is a placeholder; a talk listed at 5:30 AM, in another time zone; and two MBA admissions coffee chats. The campus source now skips events that start between midnight and 6 AM and events for applicants (`tests/sources.test.ts`), and the 16 rows were marked closed, so they stay in the catalog but are never offered. 138 campus events are on offer.
 
-## OpenStreetMap ingestion repair
-
-- Reproduced the original importer failing: `overpass-api.de` returned HTTP 406,
-  then `overpass.kumi.systems` and `overpass.private.coffee` used the entire
-  180-second budget. The final mirror was never reached. Kumi and Private.coffee
-  are the same service, and the current VK Maps endpoint uses `maps.vk.com`
-  ([public instance directory](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances)).
-- The importer now tries VK Maps and Private.coffee, after `OVERPASS_URL` if
-  configured. A query has a 45-second server timeout and a 55-second request
-  timeout, allowing all three distinct endpoints within the existing budget.
-- HTTP 200 responses with an Overpass `remark` error or no elements array now
-  trigger fallback. A malformed configured URL no longer breaks fallback.
-  A failed source produces HTTP 503 and `ok: false` from the cron endpoint,
-  preserving its per-source report and existing authorization guard.
-- `npm run ingest -- --dry-run --only=osm` now works without `.env.local` or
-  credentials. The final live run, with no endpoint override, returned **646
-  places** and exit code 0. A captured successful response contained 2,737 OSM
-  elements, including 1,213 nodes; all had coordinates. This also confirmed
-  that the existing `out tags center` output mode is valid and should stay.
-- Validation: all **334 tests** pass, including 13 additional source and cron
-  regressions. Type checking and lint pass. The production build passes on
-  Node **22.23.5**. The local Node 26.13.1 runtime failed in Turbopack's CSS
-  worker, so the setup instructions recommend Node 22 LTS.
-- These were local checks and public API reads. No production database was
-  written and no deployment was made. Public Overpass endpoints can still
-  return transient errors; the importer now reaches its independent fallback
-  and reports unsuccessful refreshes correctly.
+- OpenStreetMap ingestion repair (2026-12-03).
+  - Reproduced the original importer failing: `overpass-api.de` returned HTTP 406, then `overpass.kumi.systems` and `overpass.private.coffee` used the entire 180-second budget, so the final mirror was never reached. Kumi and Private.coffee are the same service, and the current VK Maps endpoint uses `maps.vk.com` ([public instance directory](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances)).
+  - The importer now tries VK Maps and Private.coffee, after `OVERPASS_URL` if configured. A query has a 45-second server timeout and a 55-second request timeout, allowing all three distinct endpoints within the existing budget.
+  - HTTP 200 responses with an Overpass `remark` error or no elements array now trigger fallback, and a malformed configured URL no longer breaks it. A failed source makes the refresh job answer HTTP 503 with `ok: false`, keeping its per-source report and its authorization guard.
+  - `npm run ingest -- --dry-run --only=osm` now works without `.env.local` or credentials. A live run with no endpoint override returned 646 places. A captured response held 2,737 OpenStreetMap elements, including 1,213 nodes, all with coordinates, which confirmed that the `out tags center` output mode is right.
+  - All 334 tests pass, including 13 new source and refresh-job tests; type checking, lint and the production build pass on Node 22 LTS, which the setup instructions now recommend.
+  - The OpenStreetMap places were written to the live catalog with a manual run (646 places). The first nightly refresh with this code, at 3:36 AM Boston, refreshed the sample places and 139 campus events; its OpenStreetMap step did not succeed, so the 646 places stayed on offer and none were retired. Public Overpass servers are not always reachable; the refresh now reports a failed source rather than hiding it.
 
 ## Potential improvements
 
