@@ -68,6 +68,7 @@ export function cardLine(c: Card): string {
   }
   if (c.type === "confirm") return `confirm card: ${c.actionType}${c.publicText ? `, would post "${c.publicText}"` : ""} (${c.summary})`;
   if (c.type === "noted") return `noted to memory: [${c.kind}] ${c.content}`;
+  if (c.type === "source") return `web page read: ${c.site} ("${c.title}")`;
   return `saved plan: "${c.title}" (${c.stopCount} stops)`;
 }
 

@@ -5,13 +5,15 @@ import { OpeningHoursSchema } from "@/lib/matcher/visit";
 import { SOCIAL_VALUES } from "@/lib/types";
 
 /**
- * Activity ingestion. Every source (seed file, Google Places, Ticketmaster)
- * produces the same ActivityInput shape, so the matcher never knows or cares
- * where an option came from.
+ * Activity ingestion. Every source (seed file, OpenStreetMap, campus
+ * calendars, Google Places, Ticketmaster) produces the same ActivityInput
+ * shape, so the matcher never knows or cares where an option came from.
  */
 
+export const ACTIVITY_SOURCES = ["seed", "places", "ticketmaster", "campus", "osm"] as const;
+
 export const ActivityInputSchema = z.object({
-  source: z.enum(["seed", "places", "ticketmaster"]),
+  source: z.enum(ACTIVITY_SOURCES),
   externalId: z.string().min(1),
   title: z.string().min(1),
   description: z.string().optional(),
@@ -47,9 +49,16 @@ export type ActivityInput = z.infer<typeof ActivityInputSchema>;
 
 export interface ActivitySource {
   name: string;
-  /** False when the source's API key is missing, so ingest skips it quietly. */
+  /** False when the source's API key is missing (or it is switched off), so ingest skips it quietly. */
   enabled(): boolean;
   fetch(): Promise<ActivityInput[]>;
+  /**
+   * Places this source no longer lists are retired (never offered again)
+   * after a complete run. For sources that list everything they have each
+   * time, such as OpenStreetMap; not for event feeds, whose past events
+   * simply fall out of every time window.
+   */
+  retireMissing?: boolean;
 }
 
 /** The text an activity is embedded as, for interest matching. */
@@ -106,4 +115,32 @@ export async function upsertActivities(
     written += batch.length;
   }
   return written;
+}
+
+/**
+ * Marks as closed the places of one source that a run starting at `since`
+ * did not write, so a place removed upstream stops being offered. Rows stay,
+ * because saved plans and posts may point at them. Service role only.
+ */
+export async function retireUnseen(adminDb: SupabaseClient, source: string, since: string): Promise<number> {
+  const { data, error } = await adminDb
+    .from("activities")
+    .update({ business_status: "closed_permanently" })
+    .eq("source", source)
+    .eq("business_status", "operational")
+    .lt("fetched_at", since)
+    .select("id");
+  if (error) throw new Error(`retireUnseen: ${error.message}`);
+  return (data ?? []).length;
+}
+
+/** How many of a source's places are on offer now. Service role only. */
+export async function countOperational(adminDb: SupabaseClient, source: string): Promise<number> {
+  const { count, error } = await adminDb
+    .from("activities")
+    .select("id", { count: "exact", head: true })
+    .eq("source", source)
+    .eq("business_status", "operational");
+  if (error) throw new Error(`countOperational: ${error.message}`);
+  return count ?? 0;
 }

@@ -10,6 +10,8 @@ You tell the companion how you feel and how long you have. It finds something yo
 
 - **Companion chat.** It reads your mood, energy, who you want around and how much time you have, and offers up to three picks, each with a reason, when it closes, how long the trip is, and when its hours were last checked. Every pick links to Google Maps and, where it has one, the venue's website, and "Show on a map" puts them on an in-app map.
 - **Only places you can reach.** Picks are open long enough once you arrive, in daylight for parks that close at dusk, reachable on foot or by transit and back, and short enough a trip for the time you have.
+- **Live places and events.** Besides 17 hand-checked places, the catalog refreshes daily from OpenStreetMap (museums, galleries, cinemas, theatres, libraries, bookshops, record shops, cafés, parks, viewpoints, climbing gyms and more) and from the next two weeks of public events on the MIT, Northeastern and Boston College calendars. Google Places and Ticketmaster join when their keys are set.
+- **It looks things up.** The companion can read a venue's or a listing's own page (what is on, opening hours, prices), check the weather before suggesting something outdoors and, with a search key, search the web. The pages it read are linked under its reply. It opens only addresses that came up in the conversation or pages on trusted sites, and treats what it reads as information, never as instructions.
 - **Plans with several stops.** For an outing like "art, then a walk, then a film", it searches once per stop and can save the outing privately to the Plans tab, with the stops in order, a map with the route, and one link that opens the whole route in Google Maps.
 - **Memory you control.** Lasting facts appear in chat as "Noted", with Undo. The Memory page lists everything kept, to confirm, correct or delete. Your mood fades after six hours.
 - **Explore and the board.** Browse places, events and other people's posts by mood, keyword or date. Post a mood or a plan, and joining a plan opens its group chat.
@@ -27,7 +29,7 @@ You need Node.js 22 or newer, a [Supabase](https://supabase.com) project and a C
    npm install
    ```
 
-2. **Create the database.** In the Supabase SQL editor, run the files in `supabase/migrations` in order, `0001_init.sql` to `0006_hardening.sql`. Each should end with "Success. No rows returned"; if the editor warns about a destructive operation (the files drop and recreate their own policies), confirm with "Run this query". Accounts are limited to the school domains in `allowed_email_domains` (at the top of `0001_init.sql`); add your own domain there to test.
+2. **Create the database.** In the Supabase SQL editor, run the files in `supabase/migrations` in order, `0001_init.sql` to `0007_live_sources.sql`. Each should end with "Success. No rows returned"; if the editor warns about a destructive operation (the files drop and recreate their own policies), confirm with "Run this query". Accounts are limited to the school domains in `allowed_email_domains` (at the top of `0001_init.sql`); add your own domain there to test.
 3. **Set up sign-in.** Under Authentication > URL Configuration, set the Site URL to `http://localhost:3000` and add `http://localhost:3000/auth/confirm` as a redirect URL. Supabase's built-in mailer only reaches members of your Supabase organization, so for other people set up custom SMTP (Authentication > Emails > SMTP Settings), or switch "Confirm email" off for a quick local test. `npm run set-password` gives an existing account a password.
 4. **Configure.**
 
@@ -41,21 +43,22 @@ You need Node.js 22 or newer, a [Supabase](https://supabase.com) project and a C
    npm run check:llm
    ```
 
-5. **Load the sample places and start the app** at http://localhost:3000.
+5. **Fill the catalog and start the app** at http://localhost:3000. `npm run seed` loads only the 17 sample places; `npm run ingest` loads them with the live sources (OpenStreetMap and the campus calendars need no key) in about a minute.
 
    ```bash
-   npm run seed
+   npm run ingest
    npm run dev
    ```
 
-**Deploy to Vercel.** Import the repository at [vercel.com](https://vercel.com), keep the detected Next.js settings, and add the same environment variables as `.env.local` (`CRON_SECRET`, any long random string, switches on the two daily jobs in `vercel.json`). In Supabase, set the Site URL to the Vercel address and add `https://<that address>/auth/confirm` to the redirect URLs.
+**Deploy to Vercel.** Import the repository at [vercel.com](https://vercel.com), keep the detected Next.js settings, and add the same environment variables as `.env.local` (`CRON_SECRET`, any long random string, switches on the two daily jobs in `vercel.json`: expiring stale drafts and refreshing the catalog). In Supabase, set the Site URL to the Vercel address and add `https://<that address>/auth/confirm` to the redirect URLs.
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Start the app at http://localhost:3000 |
-| `npm test` | 230 unit, database and route tests (no network, no keys) |
+| `npm test` | 320 unit, database and route tests (no network, no keys) |
 | `npm run typecheck`, `npm run lint`, `npm run build` | Type check, ESLint, production build |
 | `npm run seed` | Load `data/seed-activities.json` into the database |
+| `npm run ingest` | Refresh the catalog from every source that is on; `-- --dry-run` counts without writing, `-- --only=osm,campus` picks sources |
 | `npm run check:llm` | Check the Claude key, endpoint and models |
 | `npm run set-password` | Give an existing account a password |
 | `npm run eval:ranking` | Offline ranking comparison, top-3: the app's ranking against no memory, profile only and nearest first |
@@ -71,7 +74,9 @@ You need Node.js 22 or newer, a [Supabase](https://supabase.com) project and a C
  Browser (Next.js pages)  <->  Route handlers (src/app/api)  <->  Supabase: Postgres, row-level security, pgvector, auth
                                       |
                                       +--> Claude: Opus 5.5 (the agent), Haiku 5.5 (extraction, re-rank, moderation)
- Vercel hosts the app and runs two daily jobs (expire stale drafts, refresh events).
+                                      +--> The web, for the agent: venue and listing pages, Open-Meteo weather, web search
+ Vercel hosts the app and runs two daily jobs: expire stale drafts, and refresh the catalog from OpenStreetMap
+ (Overpass API), the MIT, Northeastern and BC event calendars, and Google Places and Ticketmaster when keyed.
 ```
 
 **One chat turn.**
@@ -79,22 +84,24 @@ You need Node.js 22 or newer, a [Supabase](https://supabase.com) project and a C
 1. **Understand** (`src/lib/understand`): a structured-output call reads the message into mood, energy, who you want around, free time and lasting facts, checked against a Zod schema.
 2. **Remember** (`src/lib/memory`): the mood goes to `current_state` and fades in 6 hours; lasting facts go to `memory_items` and appear in chat as "Noted", with Undo.
 3. **Recall**: the most relevant memories, the live mood and saved plans go into the agent's context.
-4. **Match** (`src/lib/matcher`): hard filters; then only what can really be visited (`visit.ts`): open long enough once you arrive, daylight for dusk parks, reachable on foot or by transit while the T runs and back again, and a trip that fits your free time. Then `interest × mood × social` scoring, an optional kind of thing and area to stay near (`focus.ts`), and a re-rank by Claude that writes each pick's reason.
-5. **Offer** (`src/lib/agent`): the agent streams a reply with up to three picks; their cards follow the places the reply names (`cards.ts`).
+4. **Match** (`src/lib/matcher`): hard filters; then only what can really be visited (`visit.ts`): open long enough once you arrive, daylight for dusk parks, reachable on foot or by transit while the T runs and back again, and a trip that fits your free time. Then `interest × mood × social` scoring, an optional kind of thing and area to stay near (`focus.ts`), and a re-rank by Claude that writes each pick's reason. The database returns the rows that fit the search first (`candidate_activities`, migration 0007), so its row limit never hides them.
+5. **Offer** (`src/lib/agent`): the agent streams a reply with up to three picks; their cards follow the places the reply names (`cards.ts`). When the catalog is not enough it reads a venue's page, searches the web or checks the weather (`src/lib/web`), and the pages it read are linked under the reply.
 6. **Act** (`src/lib/gate`): a draft waits for your tap; moderation checks any public text, and only then is it carried out.
 
 **Choices.**
 
 - **The rule lives in the database, not the prompt.** The agent's tools can only write a draft to `pending_actions`. Publishing goes through `execute_public_action`, which only the server role can call, after the author's own tap and moderation, and a trigger refuses any post or membership whose `created_from_action` does not point at a confirmed draft by its author. `tests/gate.test.ts` fails if code under `src/lib/agent` can import the executor or the admin database client.
 - **The server acts as the signed-in user.** Each route handler builds a Supabase client from the person's session, so row-level security applies to the server as well as the browser. The service-role client is used only where a person cannot write directly: carrying out a confirmed draft, moderated profile saves, and the daily jobs.
-- **Two models, two jobs.** `claude-opus-5-5` runs the agent loop through the Anthropic SDK's tool runner with six tools (`src/lib/agent/tools.ts`): find activities, read the board, save a plan, and three that only draft (a post, a join, a calendar entry). `claude-haiku-5-5` makes the small structured calls (extraction, re-ranking, moderation), each with a Zod schema for its output.
+- **Two models, two jobs.** `claude-opus-5-5` runs the agent loop through the Anthropic SDK's tool runner with nine tools (`src/lib/agent/tools.ts`): find activities, read the board, read a web page, search the web (only when a search key is set), check the weather, save a plan, and three that only draft (a post, a join, a calendar entry). `claude-haiku-5-5` makes the small structured calls (extraction, re-ranking, moderation), each with a Zod schema for its output.
 - **Memory in two layers.** A short-lived state for how you are now, and long-term facts you can review; reviews are logged to `memory_feedback`.
 - **One matcher for places, events and open plans**, so ranking with and without memory is a single switch (`OFFHOURS_RANKER_VARIANT`), and the pilot assigns each person one version at random.
 - **Works through a gateway.** The app sends the full history each turn and repairs the event stream (`src/lib/llm/sse.ts`), so it runs through a gateway such as MIT Parley that keeps no conversation state.
 - **Safety in layers.** Everything other people will see passes quick local rules and then a model check; blocks hide people in both directions; per-person rate limits are counted from each person's recent rows (`src/lib/limits.ts`); every route reads JSON through `readJson` (`src/lib/http.ts`).
-- **Simple where it can be.** Chats refresh by polling; travel times are estimates from distance, with walking and transit speeds; the catalog starts from a hand-written file, with adapters for live sources.
+- **Live sources that need no key.** OpenStreetMap through the Overpass API, and the Localist calendars that MIT, Northeastern and Boston College publish. Each is filtered for what suits a free hour: named places, cafés only with hours and a website and never a chain, events only when open to the public, no seminars, online-only events or away games. A place an earlier source already has (same name, within 200 metres) is not added twice. A place a source stops listing is retired after a complete run, never after one that came back short, and OpenStreetMap hours count as checked only on a mapper's recent check date.
+- **What the agent reads on the web stays information.** It opens only addresses that came up in the conversation (the person's words, a search result, a link on a page it read) or pages on trusted sites (the venues it suggested, campus calendars, city and listing sites), so a page cannot steer it into sending someone's details to an address of its choosing (`src/lib/web/allowed.ts`). Every address, redirect and resolved IP is checked, so nothing on a private network can be reached (`src/lib/web/fetch.ts`), and one reply reads at most four pages and runs at most three searches.
+- **Simple where it can be.** Chats refresh by polling; travel times are estimates from distance, with walking and transit speeds; the catalog is refreshed once a day rather than searched live, and the web tools fill the gaps when asked.
 
-**Database.** 20 tables over six migrations, all with row-level security. `tests/db/privileges.test.ts` reads the database catalog, so a new table, view or function is checked as soon as it exists.
+**Database.** 20 tables over seven migrations, all with row-level security. `tests/db/privileges.test.ts` reads the database catalog, so a new table, view or function is checked as soon as it exists.
 
 ```mermaid
 erDiagram
@@ -135,22 +142,23 @@ erDiagram
 
 `users` is Supabase's `auth.users`; deleting an account removes its rows.
 
-**Testing.** Six layers, fastest first. Unit, database and route tests (230 in about three seconds, with no keys) run with `npm test`, against every migration in an in-process Postgres (PGlite) as separate signed-in accounts. Above them: model evals judged by Claude (the companion on 19 hard scenarios, the outing judge on 58 synthetic trips), a simulated pilot with 26 generated students in place of real participants, and runs on the live site. [docs/verification.md](docs/verification.md) has every result and what it changed; [docs/pilot-simulation.md](docs/pilot-simulation.md) and [docs/case-studies.md](docs/case-studies.md) cover the simulated pilot; [docs/pilot.md](docs/pilot.md) defines each pilot measure.
+**Testing.** Six layers, fastest first. Unit, database and route tests (320 in about three seconds, with no keys) run with `npm test`, against every migration in an in-process Postgres (PGlite) as separate signed-in accounts. Above them: model evals judged by Claude (the companion on 19 hard scenarios, the outing judge on 58 synthetic trips), a simulated pilot with 26 generated students in place of real participants, and runs on the live site. [docs/verification.md](docs/verification.md) has every result and what it changed; [docs/pilot-simulation.md](docs/pilot-simulation.md) and [docs/case-studies.md](docs/case-studies.md) cover the simulated pilot; [docs/pilot.md](docs/pilot.md) defines each pilot measure.
 
 | Path | What lives there |
 | --- | --- |
 | `src/app/(app)/` | Pages: Chat, Explore, Board, Messages, Plans, Profile, Memory, people's profiles and each post's group chat |
 | `src/app/api/` | Route handlers: chat stream, confirm and cancel, posts and joins, group chat, profile, direct messages, block and report, memory, check-ins, daily jobs |
-| `src/lib/agent/` | System prompt, the six tools, the turn runner, and which pick cards a reply shows |
+| `src/lib/agent/` | System prompt, the tools, the turn runner, and which pick cards a reply shows |
 | `src/lib/understand/`, `src/lib/memory/` | Extraction schema and call; long-term facts and current state |
 | `src/lib/matcher/` | Candidates, filters, the visit check, focus, scoring and re-rank |
 | `src/lib/gate/` | `propose.ts` (agent side) and `execute.ts` (confirm side), kept apart |
 | `src/lib/safety/`, `src/lib/limits.ts`, `src/lib/http.ts` | Moderation, per-person rate limits, safe JSON reading |
-| `src/lib/integrations/` | Seed catalog, Google Places, Ticketmaster, calendar link |
+| `src/lib/integrations/`, `src/lib/areas.ts` | The catalog's sources (sample file, OpenStreetMap, campus calendars, Google Places, Ticketmaster), the daily refresh, neighbourhoods, the calendar link |
+| `src/lib/web/` | Reading public web pages safely, which pages the agent may open, web search, weather |
 | `src/lib/pilot-metrics.ts`, `src/lib/pilot-data.ts`, `src/lib/outing-judge.ts` | The pilot's measures, the rows they read, and the outing judge |
-| `supabase/migrations/` | Schema, row-level security, the confirm-gate functions and triggers, saved plans, social features, opening hours, check-ins, hardening |
+| `supabase/migrations/` | Schema, row-level security, the confirm-gate functions and triggers, saved plans, social features, opening hours, check-ins, hardening, live sources |
 | `tests/`, `evals/` | Unit and database tests; the evals and the simulated pilot, with their kept results |
-| `scripts/` | Seed, Claude connection check, set a password, pilot report |
+| `scripts/` | Seed, catalog refresh, Claude connection check, set a password, pilot report |
 | `docs/` | Verification record, pilot measures, simulated pilot findings, case studies |
 | `data/seed-activities.json` | The sample Boston-area catalog |
 
@@ -163,7 +171,7 @@ All the code in this repository was written for this project, with Claude Code a
 | Framework | [Next.js](https://nextjs.org) 16, [React](https://react.dev) 19, [Tailwind CSS](https://tailwindcss.com) 4 | Pages, route handlers, styling |
 | Libraries | [`@supabase/supabase-js`](https://github.com/supabase/supabase-js) and [`@supabase/ssr`](https://github.com/supabase/ssr), [`@anthropic-ai/sdk`](https://github.com/anthropics/anthropic-sdk-typescript), [Zod](https://zod.dev) 4, [Leaflet](https://leafletjs.com) 1.9 | Database and sign-in, Claude calls and the agent's tool runner, schemas for model output and requests, the in-app map |
 | Development | TypeScript 5, ESLint 9, [Vitest](https://vitest.dev) 5, [PGlite](https://pglite.dev) with pgvector, tsx | Types, lint, tests, an in-process Postgres for the database tests, running scripts |
-| Services | [Supabase](https://supabase.com) (Postgres, row-level security, pgvector, auth), [Vercel](https://vercel.com) (hosting, daily jobs), [MIT Parley](https://parley.mit.edu) (the Claude gateway), Gmail SMTP (sign-up and password emails) | Running the app |
+| Services | [Supabase](https://supabase.com) (Postgres, row-level security, pgvector, auth), [Vercel](https://vercel.com) (hosting, daily jobs), [MIT Parley](https://parley.mit.edu) (the Claude gateway), Gmail SMTP (sign-up and password emails), [Open-Meteo](https://open-meteo.com) (weather), the [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) (OpenStreetMap data). Optional: [Tavily](https://tavily.com) or [Brave Search](https://brave.com/search/api/) (web search) | Running the app |
 | Models | `claude-opus-5-5`: the agent, the judges, the simulated pilot's personas. `claude-haiku-5-5`: extraction, re-ranking, moderation, the synthetic outing chats and the simulated students. Optional: Voyage AI `voyage-3.5` embeddings | All model calls go through `ANTHROPIC_API_KEY`; embeddings only with `VOYAGE_API_KEY` |
-| Data | `data/seed-activities.json`: 17 Boston-area places written for this project, with opening hours checked against each venue's own site (2026-11-26). Optional adapters for the Google Places API and the Ticketmaster Discovery API, used when their keys are set. [OpenStreetMap](https://www.openstreetmap.org/copyright) map tiles. Google Maps and Google Calendar links (plain URLs, no API) | The catalog, the map and the links |
+| Data | `data/seed-activities.json`: 17 Boston-area places written for this project, with opening hours checked against each venue's own site (2026-11-26). Places from [OpenStreetMap](https://www.openstreetmap.org/copyright), © OpenStreetMap contributors, under the Open Database License (credited on each place). Public events from the MIT, Northeastern University and Boston College event calendars (their Localist feeds). Weather data by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0). Approximate neighbourhood centres in `src/lib/areas.ts`, written for this project. Optional adapters for the Google Places API and the Ticketmaster Discovery API, used when their keys are set. OpenStreetMap map tiles. Google Maps and Google Calendar links (plain URLs, no API) | The catalog, the companion's lookups, the map and the links |
 | Methods | The standard sunrise equation for daylight (`src/lib/matcher/visit.ts`); Wilson score intervals for the pilot's small-number rates (`src/lib/pilot-metrics.ts`) | Parks that close at dusk; error bars on small counts |

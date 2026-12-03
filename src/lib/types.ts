@@ -85,6 +85,8 @@ export interface Candidate {
   hoursCheckedAt?: string | null;
   /** A caveat about the hours, such as "screening times vary". */
   hoursNote?: string | null;
+  /** Where a catalog row came from (seed, places, osm, campus, ticketmaster); null for open plans. */
+  source?: string | null;
   /** Set by the matcher once it has checked hours and travel for the time asked about. */
   visit?: Visit;
   /** Best cosine similarity against the user's interests, likes and past outings. */
@@ -122,8 +124,12 @@ export type Card =
       travelMode?: TravelMode | null;
       hoursCheckedAt?: string | null;
       hoursNote?: string | null;
+      /** The catalog source, for credit where its licence asks for it (OpenStreetMap). */
+      source?: string | null;
     }
   | { type: "plan_saved"; planId: string; title: string; stopCount: number }
+  /** A web page the companion read for this reply, so the person can check it. */
+  | { type: "source"; url: string; title: string; site: string }
   | {
       type: "confirm";
       actionId: string;

@@ -162,6 +162,37 @@ export function scoreCandidate(
   return { interest, mood, social, penalty, total };
 }
 
+/**
+ * The shortlist for the re-ranker: the best of each kind before the rest. A
+ * large catalog can tie dozens of cafés on score, and a list of twelve cafés
+ * gives the re-ranker nothing to choose between. Takes items in rank order,
+ * at most `perCategory` of a category at first, then fills any room left in
+ * rank order. A list that is all one kind (a search for coffee) is unchanged.
+ */
+export function varied<T extends { candidate: Candidate }>(ranked: T[], size: number, perCategory = 3): T[] {
+  const picked: T[] = [];
+  const skipped: T[] = [];
+  const counts = new Map<string, number>();
+  for (const item of ranked) {
+    if (picked.length >= size) break;
+    const key = item.candidate.kind === "open_plan" ? "open_plan" : (item.candidate.category ?? "other");
+    const n = counts.get(key) ?? 0;
+    if (n < perCategory) {
+      counts.set(key, n + 1);
+      picked.push(item);
+    } else {
+      skipped.push(item);
+    }
+  }
+  for (const item of skipped) {
+    if (picked.length >= size) break;
+    picked.push(item);
+  }
+  // Keep the heuristic order among what was picked, so the re-ranker still sees the best first.
+  const order = new Map(ranked.map((item, i) => [item, i]));
+  return picked.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+}
+
 /** Best first. Ties break on soonest start, then id, so the order is stable. */
 export function rank(
   candidates: Candidate[],

@@ -6,7 +6,8 @@ import type { TurnEvent } from "@/lib/types";
 import { readJson } from "@/lib/http";
 import { overLimit } from "@/lib/limits";
 
-export const maxDuration = 120;
+// A turn that also reads web pages can take a while; the web tools cap themselves per turn.
+export const maxDuration = 300;
 
 const Body = z.object({ text: z.string().trim().min(1).max(2000) });
 

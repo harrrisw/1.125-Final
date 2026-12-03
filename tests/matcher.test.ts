@@ -1,13 +1,16 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
+import { CANDIDATE_LIMIT, loadActivities } from "@/lib/matcher/candidates";
 import {
   applyHardFilters,
   haversineKm,
   resolveWindow,
   withinWindow,
+  type TimeWindow,
 } from "@/lib/matcher/filters";
 import { applyNear, applyTopic, topicTerms } from "@/lib/matcher/focus";
 import { applyRerank, buildRerankPrompt, fallbackPicks } from "@/lib/matcher/rerank";
-import { moodFit, rank, scoreCandidate, socialFit } from "@/lib/matcher/score";
+import { moodFit, rank, scoreCandidate, socialFit, varied } from "@/lib/matcher/score";
 import type { Candidate, CurrentState } from "@/lib/types";
 
 const NOW = new Date("2026-11-21T18:00:00Z");
@@ -280,3 +283,87 @@ describe("focused searches (one per stop of an outing)", () => {
     expect(buildRerankPrompt([], { state: null, memories: [], limit: 3 })).not.toContain("<request>");
   });
 });
+
+describe("a larger catalog", () => {
+
+  it("reads a city as its neighbourhoods too, since the new sources give a neighbourhood as the area", () => {
+    const kendall = candidate({ id: "kendall-talk", area: "Kendall Square" });
+    const davis = candidate({ id: "davis-cafe", area: "Davis Square", address: "1 Elm St" });
+    const fenway = candidate({ id: "fenway-park", area: "Fenway" });
+    const all = [kendall, davis, fenway];
+    expect(idsOf(applyNear(all, "Cambridge").items)).toEqual(["kendall-talk"]);
+    expect(idsOf(applyNear(all, "somerville").items)).toEqual(["davis-cafe"]);
+    expect(idsOf(applyNear(all, "Davis Square").items)).toEqual(["davis-cafe"]);
+  });
+
+  it("finds climbing and theatre in everyday words", () => {
+    const rock = candidate({ id: "rock", title: "Boston Bouldering Project", category: "Active", tags: ["climbing", "bouldering"] });
+    const play = candidate({ id: "play", title: "Lyric Stage", category: "Performance", tags: ["theatre"] });
+    const ranked = rank([rock, play], null, "mood_profile");
+    expect(idsOf(applyTopic(ranked, "go climbing").items)).toEqual(["rock"]);
+    expect(idsOf(applyTopic(ranked, "a theater show").items)).toEqual(["play"]);
+  });
+
+  it("gives the re-ranker a varied pool: at most three of a kind until the others run out", () => {
+    const items = [
+      ...["c1", "c2", "c3", "c4", "c5"].map((id) => ({ candidate: candidate({ id, category: "Cafe" }) })),
+      { candidate: candidate({ id: "m1", category: "Museum" }) },
+      { candidate: candidate({ id: "p1", kind: "open_plan", category: "Cafe" }) },
+      { candidate: candidate({ id: "x1", category: null }) },
+    ];
+    expect(idsOf(varied(items, 6))).toEqual(["c1", "c2", "c3", "m1", "p1", "x1"]);
+    expect(idsOf(varied(items, 7))).toEqual(["c1", "c2", "c3", "c4", "m1", "p1", "x1"]);
+    expect(idsOf(varied(items, 3))).toEqual(["c1", "c2", "c3"]);
+  });
+});
+
+describe("loading the catalog", () => {
+  const row = {
+    id: "a1", title: "Brattle Theatre", description: null, category: "Film", tags: ["film"], venue_name: null, area: "Harvard Square",
+    lat: 42.37, lng: -71.12, starts_at: null, duration_minutes: 120, energy: 2, noise: 2, group_fit: ["solo"], url: null,
+    interest_sim: 0.4, dislike_sim: 0,
+  };
+  const window: TimeWindow = { from: new Date("2026-12-05T18:00:00Z"), to: new Date("2026-12-05T23:00:00Z") };
+  const base = { p_from: "2026-12-05T18:00:00.000Z", p_to: "2026-12-05T23:00:00.000Z", p_limit: CANDIDATE_LIMIT };
+  type Answer = { data: unknown; error: { code?: string; message: string } | null };
+  const database = (answer: (args: Record<string, unknown>) => Answer) => {
+    const calls: Record<string, unknown>[] = [];
+    const db = {
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        expect(fn).toBe("candidate_activities");
+        calls.push(args);
+        return answer(args);
+      },
+    } as unknown as SupabaseClient;
+    return { db, calls };
+  };
+
+  it("asks for the rows that fit the search first, and nothing extra for a general search", async () => {
+    const { db, calls } = database(() => ({ data: [row], error: null }));
+    expect(idsOf(await loadActivities(db, window, { terms: ["film", "cinema", ""], near: ["cambridge", "harvard square"] }))).toEqual(["a1"]);
+    await loadActivities(db, window);
+    expect(calls).toEqual([
+      { ...base, p_terms: ["film", "cinema"], p_near: ["cambridge", "harvard square"] },
+      { ...base, p_terms: null, p_near: null },
+    ]);
+  });
+
+  it("falls back to the earlier function when migration 0007 has not been run", async () => {
+    const { db, calls } = database((args) =>
+      "p_terms" in args
+        ? { data: null, error: { code: "PGRST202", message: "Could not find the function public.candidate_activities(p_from, p_limit, p_near, p_terms, p_to)" } }
+        : { data: [row], error: null },
+    );
+    expect(idsOf(await loadActivities(db, window, { terms: ["film"] }))).toEqual(["a1"]);
+    expect(calls).toEqual([{ ...base, p_terms: ["film"], p_near: null }, base]);
+  });
+
+  it("reports any other failure", async () => {
+    const { db } = database(() => ({ data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }));
+    await expect(loadActivities(db, window)).rejects.toThrow("loadActivities: canceling statement due to statement timeout");
+  });
+});
+
+function idsOf(items: Candidate[] | { candidate: Candidate }[]): string[] {
+  return items.map((i) => ("candidate" in i ? i.candidate.id : i.id));
+}

@@ -2,9 +2,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { COMMUNITY, PICKS, RERANK_POOL } from "@/lib/config";
 import { loadCandidates } from "@/lib/matcher/candidates";
 import { applyHardFilters, resolveWindow, type TimeWindow } from "@/lib/matcher/filters";
-import { applyNear, applyTopic } from "@/lib/matcher/focus";
+import { placeAlternatives } from "@/lib/areas";
+import { applyNear, applyTopic, topicTerms } from "@/lib/matcher/focus";
 import { rerank, type Pick } from "@/lib/matcher/rerank";
-import { rank, type RankerVariant } from "@/lib/matcher/score";
+import { rank, varied, type RankerVariant } from "@/lib/matcher/score";
 import { withVisits } from "@/lib/matcher/visit";
 import { loadState } from "@/lib/memory/state";
 import { variantFor, type RecEventInput } from "@/lib/telemetry";
@@ -52,7 +53,10 @@ export async function findPicks(
   const state = await loadState(db, userId, now);
   const window = resolveWindow({ from: input.from, to: input.to }, now, state?.timeBudgetMinutes ?? null);
 
-  const all = await loadCandidates(db, userId, window);
+  const all = await loadCandidates(db, userId, window, {
+    terms: input.lookingFor ? [...new Set(topicTerms(input.lookingFor).flat())] : [],
+    near: input.near ? placeAlternatives(input.near) : [],
+  });
   // Then only what is open, reachable and fits the free time they mentioned.
   const eligible = withVisits(
     applyHardFilters(all, { window, center: COMMUNITY.center, radiusKm: COMMUNITY.radiusKm }),
@@ -62,7 +66,7 @@ export async function findPicks(
   // Focus applies to both ranker variants alike, so the comparison stays fair.
   const near = applyNear(eligible, input.near);
   const topic = applyTopic(rank(near.items, state, variant), input.lookingFor);
-  const picks = await rerank(topic.items.slice(0, RERANK_POOL), {
+  const picks = await rerank(varied(topic.items, RERANK_POOL), {
     // Each comparison version keeps out of the re-ranker what its scoring leaves
     // out (the mood for profile_only, memory for no_memory), or the comparison is unfair.
     state: variant === "profile_only" ? null : state,

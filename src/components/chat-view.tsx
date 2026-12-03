@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CardList } from "@/components/cards";
+import { LinkedText } from "@/components/linked-text";
 import type { ActionState } from "@/lib/chat/store";
 import type { ChatMessage, TurnEvent } from "@/lib/types";
 
@@ -108,8 +109,8 @@ export function ChatView({
           ) : (
             <div key={m.id} className="max-w-[90%]">
               {m.content ? (
-                <p className="whitespace-pre-wrap rounded-2xl border border-line bg-card px-4 py-3">
-                  {m.content}
+                <p className="whitespace-pre-wrap break-words rounded-2xl border border-line bg-card px-4 py-3">
+                  <LinkedText text={m.content} />
                 </p>
               ) : (
                 busy && <p className="px-1 text-sm text-muted">Thinking…</p>

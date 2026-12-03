@@ -38,6 +38,7 @@ export async function createDatabase(): Promise<PGlite> {
     "0004_venue_details.sql",
     "0005_pilot.sql",
     "0006_hardening.sql",
+    "0007_live_sources.sql",
   ]) {
     await db.exec(read(`../../supabase/migrations/${migration}`));
   }
@@ -369,7 +370,8 @@ async function isSetReturning(db: PGlite, fn: string): Promise<boolean> {
 export function fakeSupabase(db: PGlite, opts: ClientOptions): SupabaseClient {
   const client = {
     from: (table: string) => ({
-      select: (columns?: string) => new Query(db, opts, table, "select").select(columns),
+      select: (columns?: string, options?: { count?: "exact"; head?: boolean }) =>
+        new Query(db, opts, table, "select").select(columns, options),
       insert: (values: Record<string, unknown> | Record<string, unknown>[]) =>
         new Query(db, opts, table, "insert", values),
       upsert: (

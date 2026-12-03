@@ -1,3 +1,4 @@
+import { placeAlternatives } from "@/lib/areas";
 import type { Candidate } from "@/lib/types";
 
 /**
@@ -30,12 +31,20 @@ const normalize = (text: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
-/** Keeps candidates whose area, address, venue or title names the place. */
+/**
+ * Keeps candidates whose area, address, venue or title names the place. A
+ * city also matches its neighbourhoods: near "Cambridge" keeps a place whose
+ * area is Harvard Square (src/lib/areas.ts).
+ */
 export function applyNear<T extends Candidate>(candidates: T[], near?: string | null): Focused<T> {
-  const place = near ? normalize(near) : "";
-  if (!place) return { items: candidates, matched: null };
+  const places = near ? placeAlternatives(near) : [];
+  if (places.length === 0) return { items: candidates, matched: null };
   const items = candidates.filter((c) =>
-    [c.area, c.address, c.venueName, c.title].some((field) => field && ` ${normalize(field)} `.includes(` ${place} `)),
+    [c.area, c.address, c.venueName, c.title].some((field) => {
+      if (!field) return false;
+      const text = ` ${normalize(field)} `;
+      return places.some((place) => text.includes(` ${place} `));
+    }),
   );
   return items.length > 0 ? { items, matched: true } : { items: candidates, matched: false };
 }
@@ -81,6 +90,33 @@ const SYNONYMS: Record<string, string[]> = {
   outdoor: ["outdoors"],
   history: ["history"],
   historic: ["history"],
+  climb: ["climbing", "bouldering"],
+  climbing: ["climbing", "bouldering"],
+  bouldering: ["climbing", "bouldering"],
+  skate: ["skating"],
+  skating: ["skating"],
+  bowl: ["bowling"],
+  arcade: ["arcade", "games"],
+  theater: ["theatre", "performance"],
+  theatre: ["theatre", "performance"],
+  show: ["performance", "theatre", "show"],
+  musical: ["theatre", "performance", "music"],
+  comedy: ["comedy", "performance"],
+  lecture: ["talk", "lecture"],
+  talk: ["talk", "lecture"],
+  dessert: ["dessert", "ice cream"],
+  vinyl: ["records", "vinyl"],
+  records: ["records", "vinyl"],
+  yoga: ["wellness", "yoga"],
+  meditation: ["wellness", "calm"],
+  sports: ["sports", "game"],
+  market: ["market", "food"],
+  nature: ["nature", "outdoors"],
+  trail: ["walk", "trail", "nature"],
+  view: ["view"],
+  views: ["view"],
+  library: ["library", "books"],
+  study: ["library", "cafe", "quiet"],
 };
 
 /** Search terms from a request, each a list of alternatives that would satisfy it. */

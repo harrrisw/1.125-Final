@@ -5,12 +5,14 @@ import { FilterBar } from "@/components/filter-bar";
 import { JoinButton } from "@/components/join-button";
 import { MapToggle } from "@/components/map-toggle";
 import { PageLoading, SetupNotice } from "@/components/setup-notice";
+import { SourceCredit } from "@/components/source-credit";
 import { getPageSession } from "@/lib/auth";
 import { listBoard, type BoardPost } from "@/lib/board";
 import { EXPLORE_MOODS, explore, moodById, postCandidate } from "@/lib/explore";
 import { formatHoursChecked, formatWhen } from "@/lib/format";
 import { hasCoords, mapsUrl } from "@/lib/links";
 import { loadActivities } from "@/lib/matcher/candidates";
+import { topicTerms } from "@/lib/matcher/focus";
 import { loadState } from "@/lib/memory/state";
 import type { Candidate } from "@/lib/types";
 import { localToday, resolveWhen } from "@/lib/when";
@@ -51,7 +53,8 @@ async function Results({ searchParams }: Pick<PageProps<"/explore">, "searchPara
   const loadWindow = { from: window?.from ?? now, to: window?.to ?? new Date(now.getTime() + DEFAULT_SPAN_MS) };
 
   const [activities, board, state] = await Promise.all([
-    loadActivities(session.db, loadWindow),
+    // A keyword search asks the database for its matches first, so the row limit never hides them.
+    loadActivities(session.db, loadWindow, { terms: values.q ? [...new Set(topicTerms(values.q).flat())] : [] }),
     listBoard(session.db, 100),
     loadState(session.db, session.user.id),
   ]);
@@ -200,6 +203,7 @@ function PlaceRow({ place, number }: { place: Candidate; number: number }) {
         {!place.startsAt && (
           <p className="mt-1 text-xs text-muted">{formatHoursChecked(place.hoursCheckedAt, place.hoursNote)}</p>
         )}
+        <SourceCredit source={place.source} />
         <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           {place.url && (
             <a href={place.url} target="_blank" rel="noopener noreferrer" className={LINK}>

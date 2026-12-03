@@ -127,13 +127,27 @@ describe("what the agent can reach", () => {
   };
 
   it("has exactly the documented tools, and none that act", () => {
-    const names = buildAgentTools(ctx).map((t) => t.name);
-    expect(names).toEqual([...AGENT_TOOL_NAMES]);
-    for (const name of names) {
-      // save_ tools write only the user's own private rows (see the saved-plans
-      // tests in tests/db/schema.test.ts); anything public goes through propose_.
-      expect(name).toMatch(/^(find_|get_|propose_|save_)/);
-      expect(name).not.toMatch(/confirm|execute|publish|approve/);
+    const saved = process.env.TAVILY_API_KEY;
+    try {
+      // With a search service set up, every documented tool is offered...
+      process.env.TAVILY_API_KEY = "test-key";
+      const names = buildAgentTools({ ...ctx, web: undefined }).map((t) => t.name);
+      expect(names).toEqual([...AGENT_TOOL_NAMES]);
+      for (const name of names) {
+        // save_ tools write only the user's own private rows (see the saved-plans
+        // tests in tests/db/schema.test.ts); anything public goes through propose_.
+        // read_ and search_ tools only read the public web (tests/web.test.ts).
+        expect(name).toMatch(/^(find_|get_|read_|search_|propose_|save_)/);
+        expect(name).not.toMatch(/confirm|execute|publish|approve|post_|send|write/);
+      }
+      // ...and without one, the search tool is simply not there.
+      delete process.env.TAVILY_API_KEY;
+      delete process.env.BRAVE_SEARCH_API_KEY;
+      const offline = buildAgentTools({ ...ctx, web: undefined }).map((t) => t.name);
+      expect(offline).toEqual(AGENT_TOOL_NAMES.filter((n) => n !== "search_web"));
+    } finally {
+      if (saved === undefined) delete process.env.TAVILY_API_KEY;
+      else process.env.TAVILY_API_KEY = saved;
     }
   });
 

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { JoinButton } from "@/components/join-button";
 import { PlacesMap, type MapPlace } from "@/components/places-map";
+import { SourceCredit } from "@/components/source-credit";
 import type { ActionState } from "@/lib/chat/store";
 import { formatHoursChecked, formatVisit, formatWhen } from "@/lib/format";
 import { hasCoords, mapsUrl } from "@/lib/links";
@@ -13,6 +14,7 @@ type NotedCard = Extract<Card, { type: "noted" }>;
 type PickCard = Extract<Card, { type: "pick" }>;
 type ConfirmCard = Extract<Card, { type: "confirm" }>;
 type PlanSavedCard = Extract<Card, { type: "plan_saved" }>;
+type SourceCard = Extract<Card, { type: "source" }>;
 
 export function CardList({
   cards,
@@ -26,11 +28,12 @@ export function CardList({
   const [mapOpen, setMapOpen] = useState(false);
   if (cards.length === 0) return null;
   const noted = cards.filter((c): c is NotedCard => c.type === "noted");
+  const sources = cards.filter((c): c is SourceCard => c.type === "source" && /^https?:\/\//i.test(c.url));
   // A place is shown once even if a message stored it twice (messages saved
   // before searches in one turn were de-duplicated can hold repeats).
   const seenPicks = new Set<string>();
   const rest = cards.filter((c) => {
-    if (c.type === "noted") return false;
+    if (c.type === "noted" || c.type === "source") return false;
     if (c.type !== "pick") return true;
     if (seenPicks.has(c.candidateId)) return false;
     seenPicks.add(c.candidateId);
@@ -81,6 +84,29 @@ export function CardList({
           {mapOpen && <PlacesMap places={onMap} label="Map of the suggested places" />}
         </div>
       )}
+      {sources.length > 0 && <Sources cards={sources} />}
+    </div>
+  );
+}
+
+/** The web pages the companion read for this reply, so the person can check them. */
+function Sources({ cards }: { cards: SourceCard[] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span className="text-muted">Checked on the web:</span>
+      {cards.map((card) => (
+        <a
+          key={card.url}
+          href={card.url}
+          target="_blank"
+          rel="noopener noreferrer nofollow"
+          title={card.title}
+          className="max-w-full truncate rounded-full border border-line bg-card px-3 py-1 hover:bg-sand"
+        >
+          <span className="font-medium">{card.site}</span>
+          <span className="text-muted"> · {card.title}</span>
+        </a>
+      ))}
     </div>
   );
 }
@@ -170,6 +196,7 @@ function Pick({ card, number }: { card: PickCard; number: number }) {
           <p className="text-sm text-muted">{card.reason}</p>
           {visit && <p className="mt-1 text-sm">{visit}</p>}
           {checked && <p className="text-xs text-muted">{checked}</p>}
+          <SourceCredit source={card.source} />
           <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {card.url && (
               <a href={card.url} target="_blank" rel="noopener noreferrer" className={LINK} onClick={() => logTap(card)}>

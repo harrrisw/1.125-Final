@@ -11,6 +11,7 @@ import type { Candidate, Social } from "@/lib/types";
 
 interface ActivityRow {
   id: string;
+  source?: string | null;
   title: string;
   description: string | null;
   category: string | null;
@@ -57,6 +58,7 @@ function activityToCandidate(row: ActivityRow): Candidate {
     openingHours: parseOpeningHours(row.opening_hours),
     hoursCheckedAt: row.hours_checked_at ?? null,
     hoursNote: row.hours_note ?? null,
+    source: row.source ?? null,
     interestSim: row.interest_sim ?? 0,
     dislikeSim: row.dislike_sim ?? 0,
   };
@@ -90,13 +92,48 @@ export function planToCandidate(post: BoardPost, base: Candidate | undefined): C
   };
 }
 
+/** How many catalog rows one search reads. The catalog is larger; see CatalogFocus. */
+export const CANDIDATE_LIMIT = 600;
+
+/**
+ * What a search is about, so the database puts the rows that fit it first
+ * and the limit never cuts them off: words for the kind of thing (with their
+ * synonyms) and the names a place can go by (a city and its neighbourhoods).
+ * The remaining places come in an order that changes daily, so a general
+ * search sees a different slice of a large catalog each day.
+ */
+export interface CatalogFocus {
+  terms?: string[];
+  near?: string[];
+}
+
+/** The 0007 function is not there yet: the database has not had that migration. */
+function missingFocusedFunction(error: { code?: string; message?: string }): boolean {
+  return (
+    error.code === "PGRST202" ||
+    error.code === "42883" ||
+    /candidate_activities.*(does not exist|could not find)|could not find the function/i.test(error.message ?? "")
+  );
+}
+
 /** Catalog places, and events starting in the window, scored against the caller's own memory. */
-export async function loadActivities(db: SupabaseClient, window: TimeWindow): Promise<Candidate[]> {
-  const { data, error } = await db.rpc("candidate_activities", {
-    p_from: window.from.toISOString(),
-    p_to: window.to.toISOString(),
-    p_limit: 200,
+export async function loadActivities(
+  db: SupabaseClient,
+  window: TimeWindow,
+  focus: CatalogFocus = {},
+): Promise<Candidate[]> {
+  const base = { p_from: window.from.toISOString(), p_to: window.to.toISOString(), p_limit: CANDIDATE_LIMIT };
+  const terms = focus.terms?.filter(Boolean) ?? [];
+  const near = focus.near?.filter(Boolean) ?? [];
+  let { data, error } = await db.rpc("candidate_activities", {
+    ...base,
+    p_terms: terms.length > 0 ? terms : null,
+    p_near: near.length > 0 ? near : null,
   });
+  if (error && missingFocusedFunction(error)) {
+    // Before 0007_live_sources.sql: same rows, without the focus ordering.
+    ({ data, error } = await db.rpc("candidate_activities", base));
+  }
   if (error) throw new Error(`loadActivities: ${error.message}`);
   return (data as ActivityRow[]).map(activityToCandidate);
 }
@@ -105,8 +142,9 @@ export async function loadCandidates(
   db: SupabaseClient,
   userId: string,
   window: TimeWindow,
+  focus: CatalogFocus = {},
 ): Promise<Candidate[]> {
-  const [activities, board] = await Promise.all([loadActivities(db, window), listBoard(db, 100)]);
+  const [activities, board] = await Promise.all([loadActivities(db, window, focus), listBoard(db, 100)]);
   const byId = new Map(activities.map((a) => [a.id, a]));
 
   const plans = board

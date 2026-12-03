@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { choosePicks, type PickCard } from "@/lib/agent/cards";
 import { buildTurnContext, SYSTEM_PROMPT } from "@/lib/agent/prompt";
-import { buildAgentTools, type ToolContext } from "@/lib/agent/tools";
+import { buildAgentTools, newWebState, type ToolContext } from "@/lib/agent/tools";
 import { insertMessage, loadMessages, loadRecentDrafts } from "@/lib/chat/store";
 import { COMMUNITY, HISTORY_MESSAGES, MODELS, RECALL_LIMIT } from "@/lib/config";
 import { listSavedPlans } from "@/lib/itineraries";
@@ -37,7 +37,8 @@ export interface RunTurnInput {
   emit: (event: TurnEvent) => void;
 }
 
-const MAX_AGENT_ITERATIONS = 8;
+// Room for a search, a couple of pages and the forecast on top of the picks.
+const MAX_AGENT_ITERATIONS = 10;
 
 export const REFUSAL_REPLY =
   "I can't help with that one. If someone here has made you uncomfortable, you can block or report them from their profile. Otherwise, want some ideas for what to do with your free time?";
@@ -147,6 +148,12 @@ export async function runTurn({ db, userId, text, emit }: RunTurnInput): Promise
     cards: [],
     impressions: new Map(),
     now,
+    // Addresses already in the conversation may be opened again, and so may
+    // any page of a venue offered recently (src/lib/web/allowed.ts).
+    web: newWebState(
+      [text, ...history.map((m) => m.content), ...history.flatMap((m) => m.cards.flatMap((c) => (c.type === "source" ? [c.url] : [])))],
+      history.flatMap((m) => m.cards.flatMap((c) => (c.type === "pick" ? [c.url] : []))),
+    ),
   };
 
   const runner = anthropic().beta.messages.toolRunner({

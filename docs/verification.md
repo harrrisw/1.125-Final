@@ -4,12 +4,12 @@ How Offhours was tested, what each check found, and what changed because of it. 
 
 ## Six layers of testing
 
-The first three run with `npm test`: 230 tests in about three seconds, with no network and no keys. The rest call Claude, or the live site, and are run on demand.
+The first three run with `npm test`: 320 tests in about three seconds, with no network and no keys. The rest call Claude, or the live site, and are run on demand.
 
 | Layer | Where | What it covers |
 | --- | --- | --- |
-| Unit, 121 tests | `tests/*.test.ts` | Matcher scoring and filters, opening hours, daylight and travel, memory merging, the gate's lifecycle, links, Explore's date windows, every pilot definition, the outing rule, which pick cards a reply shows |
-| Database, 97 tests | `tests/db/*.test.ts` | Every migration run in PGlite: row-level security, the confirm gate and its trigger, capacity, blocks, a sweep of every table, view and function by role, and the confirm and privacy boundaries as four signed-in accounts |
+| Unit, 202 tests | `tests/*.test.ts` | Matcher scoring and filters, opening hours, daylight and travel, memory merging, the gate's lifecycle, links, Explore's date windows, every pilot definition, the outing rule, which pick cards a reply shows, the OpenStreetMap and campus-calendar sources, and the web tools: blocked addresses and redirects, which pages may be opened, reading a page, search and weather, and how a reply's cards and links render |
+| Database, 106 tests | `tests/db/*.test.ts` | Every migration run in PGlite: row-level security, the confirm gate and its trigger, capacity, blocks, a sweep of every table, view and function by role, the confirm and privacy boundaries as four signed-in accounts, and the catalog's focused search, retiring and daily refresh |
 | Route stress, 12 tests | `tests/db/stress.test.ts` | All 19 routes: signed out, about 900 malformed or hostile requests, someone else's ids, races on joins and confirms, floods cut off by the rate limits |
 | Model evals | `evals/companion` (results in `evals/companion/results/`), `evals/outings`, `evals/ranking`, `evals/extraction` | The real companion on 19 hard scenarios with a judge; the outing judge on 58 synthetic trips with known outcomes; the ranking comparison; memory extraction against labels |
 | Simulated pilot | `evals/pilot-sim` (results in `evals/pilot-sim/results/`) | 26 generated students using the real app code for two simulated weeks, then the pilot report, the outing judge, a judge on every conversation and a memory audit ([pilot-simulation.md](pilot-simulation.md), [case-studies.md](case-studies.md)) |
@@ -186,10 +186,21 @@ First build and checks (2026-11-16):
 
 - A fresh clone of the final submission (2026-12-02), with no `.env.local`: `npm ci`, all 230 tests, the type check, lint, the production build and `npm run eval:ranking` pass.
 
+- Live sources and web lookups (2026-12-02). The catalog now also draws on OpenStreetMap and on the public event calendars of MIT, Northeastern and Boston College, refreshed daily (migration 0007 lets the database return a search's own rows first). The companion can read a web page, search the web when a search key is set, and check the weather. 90 new tests, 320 in all; the type check, lint and the production build pass.
+  - A dry run of the refresh, writing nothing: the 17 sample places, 164 public campus events in the next two weeks, and 643 OpenStreetMap places once the filters keep what suits a free hour (no chains, no playgrounds or ball fields, no university-only libraries, cafés only with hours and a website). Public Overpass servers are sometimes slow or busy, so the refresh asks four of them in turn within three minutes and always keeps time for the campus calendars.
+  - The tools against the real sites, without the model: MIT's calendar gave 15 events from its schema.org data, the Brattle's page its screenings with times, the Boston Public Library's Central branch its opening hours; the weather came back hour by hour and day by day. A public name that resolves to this machine (`localtest.me`), `localhost` and `[::ffff:127.0.0.1]` were all refused, and so was an address that had not come up, with a name in it.
+  - One companion turn through MIT Parley, asked "Is it going to rain this evening? And what's on at the Brattle this weekend?": it checked the weather, read the Brattle's site and followed two of its links, and answered with the weekend's screenings, times and ticket prices. The three pages it read were linked under the reply.
+  - Found and fixed:
+    - The address check judged IPv6 by its spelling, so an IPv4 address written in IPv6 hex form (`[::ffff:7f00:1]` is 127.0.0.1) counted as public. It now reads every IPv6 address as numbers, judges IPv4-in-IPv6 as IPv4, and treats only global unicast as public.
+    - The weather summary gave a sunset for a window past the end of the forecast.
+    - Places from OpenStreetMap were marked "Hours checked" on the day they were downloaded. Now only a mapper's check date from the past year counts; otherwise the card says to confirm the hours before going. Each OpenStreetMap place now credits OpenStreetMap on its card and in Explore.
+    - Explore's keyword search did not ask the database for its matches first, so a large catalog could hide them behind the row limit.
+    - The database tests' stand-in for the Supabase client dropped the count option of `select`, so counts read as empty in those tests. The app's own code was right; `tests/db/harness.ts` now passes it on.
+
 ## Potential improvements
 
 - **A real pilot with students.** The measures, the report and the outing judge are built and tested ([pilot.md](pilot.md)); a real cohort would show how students actually use it.
-- **A wider catalog.** Switch on the live places and events sources, and give each place its price, age policy and verified step-free access.
+- **A wider catalog.** More schools' event calendars, and for each place its price, age policy and verified step-free access.
 - **More precise memory.** Keep one-off outings apart from lasting likes, and let a newer limit replace an older one.
 - **Help between joining and meeting.** A reminder before a plan starts, and small plans where you already know someone.
 - **Real-time social features.** Live chat updates, notifications, and a screen for reviewing reports.
