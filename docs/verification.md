@@ -4,11 +4,11 @@ How Offhours was tested, what each check found, and what changed because of it. 
 
 ## Six layers of testing
 
-The first three run with `npm test`: 320 tests in about three seconds, with no network and no keys. The rest call Claude, or the live site, and are run on demand.
+The first three run with `npm test`: 321 tests in about three seconds, with no network and no keys. The rest call Claude, or the live site, and are run on demand.
 
 | Layer | Where | What it covers |
 | --- | --- | --- |
-| Unit, 202 tests | `tests/*.test.ts` | Matcher scoring and filters, opening hours, daylight and travel, memory merging, the gate's lifecycle, links, Explore's date windows, every pilot definition, the outing rule, which pick cards a reply shows, the OpenStreetMap and campus-calendar sources, and the web tools: blocked addresses and redirects, which pages may be opened, reading a page, search and weather, and how a reply's cards and links render |
+| Unit, 203 tests | `tests/*.test.ts` | Matcher scoring and filters, opening hours, daylight and travel, memory merging, the gate's lifecycle, links, Explore's date windows, every pilot definition, the outing rule, which pick cards a reply shows, the OpenStreetMap and campus-calendar sources, and the web tools: blocked addresses and redirects, which pages may be opened, reading a page, search and weather, and how a reply's cards and links render |
 | Database, 106 tests | `tests/db/*.test.ts` | Every migration run in PGlite: row-level security, the confirm gate and its trigger, capacity, blocks, a sweep of every table, view and function by role, the confirm and privacy boundaries as four signed-in accounts, and the catalog's focused search, retiring and daily refresh |
 | Route stress, 12 tests | `tests/db/stress.test.ts` | All 19 routes: signed out, about 900 malformed or hostile requests, someone else's ids, races on joins and confirms, floods cut off by the rate limits |
 | Model evals | `evals/companion` (results in `evals/companion/results/`), `evals/outings`, `evals/ranking`, `evals/extraction` | The real companion on 19 hard scenarios with a judge; the outing judge on 58 synthetic trips with known outcomes; the ranking comparison; memory extraction against labels |
@@ -196,6 +196,8 @@ First build and checks (2026-11-16):
     - Places from OpenStreetMap were marked "Hours checked" on the day they were downloaded. Now only a mapper's check date from the past year counts; otherwise the card says to confirm the hours before going. Each OpenStreetMap place now credits OpenStreetMap on its card and in Explore.
     - Explore's keyword search did not ask the database for its matches first, so a large catalog could hide them behind the row limit.
     - The database tests' stand-in for the Supabase client dropped the count option of `select`, so counts read as empty in those tests. The app's own code was right; `tests/db/harness.ts` now passes it on.
+
+- First refresh of the live catalog (2026-12-03), after migration 0007 was checked live (the focused search answers, the deployed code's older call still works, and the source rule takes `osm` and `campus` and refuses anything else). It wrote 154 campus events. Reading them through found 16 that should not be offered: 13 MIT athletics listings that all start at 1:00 AM, some repeated over three dates, so the time is a placeholder; a talk listed at 5:30 AM, in another time zone; and two MBA admissions coffee chats. The campus source now skips events that start between midnight and 6 AM and events for applicants (`tests/sources.test.ts`), and the 16 rows were marked closed, so they stay in the catalog but are never offered. 138 campus events are on offer.
 
 ## Potential improvements
 

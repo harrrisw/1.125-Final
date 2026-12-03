@@ -1,4 +1,5 @@
 import { nearestNeighbourhood } from "@/lib/areas";
+import { COMMUNITY } from "@/lib/config";
 import type { ActivityInput, ActivitySource } from "@/lib/integrations/sources";
 import { localToday } from "@/lib/when";
 import { USER_AGENT } from "@/lib/web/agent";
@@ -79,7 +80,7 @@ const PROFILES: { match: RegExp; category: string; tags: string[]; energy: numbe
 /** Event types that are academic or professional business, not free time. */
 const BUSINESS_TYPES = /thesis|defen[cs]e|career|professional|networking|admission|webinar|academic calendar|info(rmation)? session|recruit|faculty|staff|training/i;
 /** Titles of the same. */
-const BUSINESS_TITLES = /\b(seminar|colloquium|defen[cs]e|dissertation|thesis|office hours|info(rmation)? sessions?|webinar|deadline|orientation|recruit\w*|career|employer|admissions?|masterclass|journal club|lab meeting|group meeting|committee|board meeting|town hall|registration|commencement|convocation|support group|study break for staff)\b/i;
+const BUSINESS_TITLES = /\b(seminar|colloquium|defen[cs]e|dissertation|thesis|office hours|info(rmation)? sessions?|webinar|deadline|orientation|recruit\w*|career|employer|admissions?|masterclass|journal club|lab meeting|group meeting|committee|board meeting|town hall|registration|commencement|convocation|support group|study break for staff|mba|prospective (students?|families)|applicants?|admitted students)\b/i;
 const CALLED_OFF = /\b(cancel{1,2}ed|postponed)\b/i;
 
 /** "Public", "Free and open to the public!", "Everyone"; not "Not open to the public". */
@@ -147,6 +148,11 @@ const clean = (text: string | null | undefined, max: number) => {
 };
 
 /** Noon local time on an all-day event's day, in ISO with the day's own offset. */
+/** The hour of day, 0 to 23, in the community's time zone. */
+function localHour(iso: string): number {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: COMMUNITY.timezone, hour: "numeric", hourCycle: "h23" }).format(new Date(iso)));
+}
+
 function noonOf(start: string): string {
   const day = start.slice(0, 10);
   const offset = /([+-]\d{2}:\d{2}|Z)$/.exec(start)?.[1] ?? "-05:00";
@@ -174,6 +180,9 @@ export function mapCampusEvent(event: LocalistEvent, instance: LocalistInstance,
   const street = event.address?.trim() || [event.geo?.street, event.geo?.city].filter(Boolean).join(", ");
 
   const allDay = Boolean(instance.all_day);
+  // Between midnight and 6 AM the time is a placeholder or another time zone's
+  // (MIT's athletics listings all start at 1:00 AM), not a time to show up.
+  if (!allDay && localHour(instance.start) < 6) return null;
   const startsAt = allDay ? noonOf(instance.start) : instance.start;
   const minutes =
     !allDay && instance.end ? Math.round((Date.parse(instance.end) - Date.parse(instance.start)) / 60_000) : NaN;

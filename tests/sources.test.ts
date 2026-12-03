@@ -263,6 +263,21 @@ describe("campus calendar events", () => {
     expect(allDay).toMatchObject({ startsAt: "2026-12-04T12:00:00-05:00", category: "Art", hoursNote: "Runs all day; check the event page for its hours." });
   });
 
+  it("leaves out times nobody would show up at, and events for applicants", () => {
+    const sports = { filters: { event_types: [{ name: "Athletics/Recreation" }], event_audience: [{ name: "Public" }] } };
+    const at = (start: string) => ({ ...instance, start, end: undefined });
+    // MIT's athletics listings carry a placeholder time of 1:00 AM.
+    expect(mapCampusEvent(event({ ...sports, title: "Men's Soccer vs. Wheaton College" }), at("2026-12-03T06:00:00+00:00"), MIT)).toBeNull();
+    expect(mapCampusEvent(event({ title: "A talk" }), at("2026-12-09T05:30:00-05:00"), MIT)).toBeNull();
+    expect(mapCampusEvent(event(), at("2026-12-05T06:00:00-05:00"), MIT)).not.toBeNull();
+    expect(mapCampusEvent(event(), at("2026-12-05T23:30:00-05:00"), MIT)).not.toBeNull();
+    // An all-day event is placed at noon, whatever its listed start.
+    expect(mapCampusEvent(event(), { ...at("2026-12-05T00:00:00-05:00"), all_day: true }, MIT)).not.toBeNull();
+    for (const title of ["MBA Coffee Chat: Seaport", "Prospective Students Day", "Admitted Students Reception", "Coffee for applicants"]) {
+      expect(mapCampusEvent(event({ title }), instance, MIT), title).toBeNull();
+    }
+  });
+
   it("keeps a called-off event in the catalog but never offers it", () => {
     expect(mapCampusEvent(event({ title: "CANCELLED: Concerts in the Chapel" }), instance, MIT)?.businessStatus).toBe("closed_permanently");
     expect(mapCampusEvent(event({ status: "canceled" }), instance, MIT)?.businessStatus).toBe("closed_permanently");

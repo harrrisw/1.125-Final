@@ -55,7 +55,7 @@ You need Node.js 22 or newer, a [Supabase](https://supabase.com) project and a C
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Start the app at http://localhost:3000 |
-| `npm test` | 320 unit, database and route tests (no network, no keys) |
+| `npm test` | 321 unit, database and route tests (no network, no keys) |
 | `npm run typecheck`, `npm run lint`, `npm run build` | Type check, ESLint, production build |
 | `npm run seed` | Load `data/seed-activities.json` into the database |
 | `npm run ingest` | Refresh the catalog from every source that is on; `-- --dry-run` counts without writing, `-- --only=osm,campus` picks sources |
@@ -142,7 +142,7 @@ erDiagram
 
 `users` is Supabase's `auth.users`; deleting an account removes its rows.
 
-**Testing.** Six layers, fastest first. Unit, database and route tests (320 in about three seconds, with no keys) run with `npm test`, against every migration in an in-process Postgres (PGlite) as separate signed-in accounts. Above them: model evals judged by Claude (the companion on 19 hard scenarios, the outing judge on 58 synthetic trips), a simulated pilot with 26 generated students in place of real participants, and runs on the live site. [docs/verification.md](docs/verification.md) has every result and what it changed; [docs/pilot-simulation.md](docs/pilot-simulation.md) and [docs/case-studies.md](docs/case-studies.md) cover the simulated pilot; [docs/pilot.md](docs/pilot.md) defines each pilot measure.
+**Testing.** Six layers, fastest first. Unit, database and route tests (321 in about three seconds, with no keys) run with `npm test`, against every migration in an in-process Postgres (PGlite) as separate signed-in accounts. Above them: model evals judged by Claude (the companion on 19 hard scenarios, the outing judge on 58 synthetic trips), a simulated pilot with 26 generated students in place of real participants, and runs on the live site. [docs/verification.md](docs/verification.md) has every result and what it changed; [docs/pilot-simulation.md](docs/pilot-simulation.md) and [docs/case-studies.md](docs/case-studies.md) cover the simulated pilot; [docs/pilot.md](docs/pilot.md) defines each pilot measure.
 
 | Path | What lives there |
 | --- | --- |
