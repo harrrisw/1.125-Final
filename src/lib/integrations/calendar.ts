@@ -1,12 +1,6 @@
 /**
- * Calendar integration.
- *
- * Today: a prefilled Google Calendar link. It needs no OAuth and the user
- * saves the event themselves, so it is safe as a first version.
- *
- * TODO (midpoint milestone, "calendar sync"): Google OAuth with the
- * calendar.events scope, store the refresh token encrypted in calendar_links,
- * and insert the event server-side after the confirm gate passes.
+ * Calendar integration: a prefilled Google Calendar link. It needs no OAuth,
+ * and the person saves the event in their own calendar.
  */
 
 export interface CalendarEvent {

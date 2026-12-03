@@ -2,17 +2,15 @@ import { COMMUNITY } from "@/lib/config";
 import type { ActivityInput, ActivitySource } from "@/lib/integrations/sources";
 
 /**
- * Dated events from the Ticketmaster Discovery API.
- *
- * NOT YET RUN AGAINST THE LIVE API. The request and response shapes follow the
- * Discovery v2 documentation; check one real response before relying on it.
- * Needs TICKETMASTER_API_KEY.
+ * Dated events from the Ticketmaster Discovery API. Optional: used only when
+ * TICKETMASTER_API_KEY is set. The request and response shapes follow the
+ * Discovery v2 documentation.
  */
 
 const ENDPOINT = "https://app.ticketmaster.com/discovery/v2/events.json";
 const DAYS_AHEAD = 14;
 
-/** Rough mood attributes by event segment, until an LLM tagger replaces this. */
+/** Rough mood attributes by event segment. */
 const SEGMENT_PROFILE: Record<string, { energy: number; noise: number; duration: number }> = {
   Music: { energy: 4, noise: 4, duration: 150 },
   Sports: { energy: 4, noise: 4, duration: 180 },

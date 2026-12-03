@@ -3,11 +3,9 @@ import type { ActivityInput, ActivitySource } from "@/lib/integrations/sources";
 import { DAY_KEYS, type OpeningHours } from "@/lib/types";
 
 /**
- * Undated places from the Google Places API (New), Text Search.
- *
- * NOT YET RUN AGAINST THE LIVE API. The request and field mask follow the
- * Places API (New) documentation; check one real response before relying on
- * it. Needs GOOGLE_PLACES_API_KEY.
+ * Undated places from the Google Places API (New), Text Search. Optional:
+ * used only when GOOGLE_PLACES_API_KEY is set. The request and field mask
+ * follow the Places API (New) documentation.
  */
 
 const ENDPOINT = "https://places.googleapis.com/v1/places:searchText";

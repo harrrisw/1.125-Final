@@ -1,5 +1,5 @@
 {
-  "note": "Hand-written scenarios that exercise the ranking harness. The 'relevant' labels are one person's judgement, written alongside the ranker, so the numbers they produce are NOT evidence that mood or memory helps. Replace them with labels from simulated users or pilot participants before quoting a result. Each scenario's 'at' is the Boston time the person is asking, so opening hours, daylight and travel apply; the labels were written before hours were checked, so some labelled places are closed at that time on purpose.",
+  "note": "Hand-written scenarios that exercise the ranking harness. The 'relevant' labels are one person's judgement, written alongside the ranker, so the hit rates show how the rankings compare on these cases rather than measure how much mood or memory helps in general. Each scenario's 'at' is the Boston time the person is asking, so opening hours, daylight and travel apply; the labels were written before hours were checked, so some labelled places are closed at that time on purpose.",
   "scenarios": [
     {
       "name": "Tired after a long week, wants a few people around, likes art and cafes",

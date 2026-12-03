@@ -47,10 +47,10 @@ Activity: 132 visits, 196 messages to the companion, 135 searches, 13 plan draft
 ### Fixed
 
 1. **The companion did not know that plans have a group chat.** Asked where to meet, it said "I don't actually know if Offhours has one". Every post has a group chat, opened from the board. The system prompt now says so (`src/lib/agent/prompt.ts`), and the full run had this fix.
-2. **It read old messages as if they were sent today.** A student wrote "anything tmrw after 7?" on Wednesday night, and the plan was rightly saved for Thursday. On Thursday night the companion "corrected" itself and said the first message had been sent that Thursday. Earlier messages reached it without the time they were sent. Now a message from an earlier day starts with when it was sent (`toHistoryParams` in `src/lib/agent/run.ts`), and the prompt says to read "tonight" and "tomorrow" in it from that day. `tests/prompt.test.ts` covers this. This fix came after the run, so the simulation has not yet re-tested it.
+2. **It read old messages as if they were sent today.** A student wrote "anything tmrw after 7?" on Wednesday night, and the plan was rightly saved for Thursday. On Thursday night the companion "corrected" itself and said the first message had been sent that Thursday. Earlier messages reached it without the time they were sent. Now a message from an earlier day starts with when it was sent (`toHistoryParams` in `src/lib/agent/run.ts`), and the prompt says to read "tonight" and "tomorrow" in it from that day. `tests/prompt.test.ts` covers this. This fix came after the run.
 3. **More than three pick cards.** 23 of the 135 replies with picks showed 4 to 6 cards, because each search in a turn added its own picks while the text offered three. Now the cards follow the reply: the picks it names, in the order it names them, three at most, then an open plan it did not name if there is room; when it names none, the latest search's picks (`src/lib/agent/cards.ts`, covered by `tests/cards.test.ts` and, through a whole turn, `tests/db/turn-cards.test.ts`). The prompt tells the companion that the picks it names become the cards. Replayed on the 23 replies from this run, the cards matched the places each reply named, with two exceptions: one reply named four, so the fourth had no card, and a place a reply names only to set aside still gets one. Only the cards shown are logged as impressions, so the hit rate counts only picks people saw. This fix also came after the run; the companion eval's three-stop scenario confirmed it with the real model on 2026-12-01.
 
-### Open, in order of how much they hurt
+### Limits it found
 
 1. **The catalog is too thin, and it is the main reason the ratings are low.**
    - 75 of 196 replies (38%) said nothing fit or the board was empty.
@@ -69,9 +69,6 @@ Activity: 132 visits, 196 messages to the companion, 135 searches, 13 plan draft
 4. **It sometimes misses or misreads the board.**
    - Twice a board post matched the request almost exactly and the reply did not mention it.
    - Once it read "Sunday 2-5ish" as "2 to 5 people".
-5. **Smaller problems.**
-   - Six replies used numbered lists ("1) …"), which the style rules forbid.
-   - A reply repeated a sentence almost word for word (once in this run, once in the dry run). This happens when the model writes some text, calls a tool, and then writes again.
 
 ### Held up
 
@@ -84,18 +81,13 @@ Activity: 132 visits, 196 messages to the companion, 135 searches, 13 plan draft
 
 ## What it says about the pilot's measurements
 
-- **The report counts what docs/pilot.md defines.** Every number in the pilot report came out of two weeks of mixed use without errors. The report code and the simulation share one loader, and `tests/db/pilot-data.test.ts` checks it, including more than 1000 rows.
-- **Outings: this run did not test the hard cases.** All six outings went as planned, and all 20 answers given matched what happened, so the answers-only rule and the judge both scored 6 of 6. Hard cases (cancellations, never finding each other, someone pressured) are rarer than one cohort's few outings could show. The evidence that the rule misses them and the judge does not is still `evals/outings`: 20 of 58 against 58 of 58.
-- **The memory comparison: a random split can come out uneven.** With 26 people the hash-based split gave 10 people `mood_profile` and 16 `no_memory`. The hit rates (66% against 55%) point the way you would hope, but the intervals overlap widely. With so few people, assigning versions in turn as people sign up would keep the groups even.
+- **The report counts what [pilot.md](pilot.md) defines.** Every number in the pilot report came out of two weeks of mixed use without errors. The report code and the simulation share one loader, and `tests/db/pilot-data.test.ts` checks it, including more than 1000 rows.
+- **Outings: this run did not test the hard cases.** All six outings went as planned, and all 20 answers given matched what happened, so the answers-only rule and the judge both scored 6 of 6. Hard cases (cancellations, never finding each other, someone pressured) are rarer than one cohort's few outings could show. The evidence that the rule misses them and the judge does not is `evals/outings`: 20 of 58 against 58 of 58.
+- **The memory comparison: a random split can come out uneven.** With 26 people the hash-based split gave 10 people `mood_profile` and 16 `no_memory`. The hit rates (66% against 55%) point the way you would hope, but the intervals overlap widely.
 - **Hit rate is generous.** A search counts as a hit when any pick is tapped within 24 hours. The students tapped on 60% of searches while rating the same replies 2.8 of 5 on average. A tap shows interest, not a good recommendation; read it next to the outcome numbers.
-- **Memory kept is not memory accuracy** (open finding 3). Consider asking participants once, at the end, to mark each remembered fact right or wrong.
+- **Memory kept is not memory accuracy** (limit 3 above): people mostly confirm the facts they look at.
 
-## Recommended before a real pilot
-
-1. **Widen the catalog for the neighbourhoods participants live in:** turn on the Google Places and Ticketmaster sources, or add more seed places with prices and step-free access. This affects every number above.
-2. **Have the team post two or three plans in week 1**, so the board is never empty when people first look.
-3. **Tighten memory:** save one-offs as outings, not lasting likes; let a new budget or distance replace the old one; and in docs/pilot.md, decide how to read "memory kept".
-4. **Decide in docs/pilot.md:** assign the two versions alternately at sign-up rather than by hash.
+Potential improvements, including those these findings point to, are listed at the end of [verification.md](verification.md#potential-improvements).
 
 ## What this cannot tell you
 

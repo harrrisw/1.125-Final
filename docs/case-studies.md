@@ -43,7 +43,7 @@ That matches what happened, including the silent no-show the judge correctly dec
 **What it shows.**
 
 - The whole loop works in Spanish: draft, confirm, a post others can read, joins, a group chat, an outing that happened and was judged right.
-- Once, on a Sunday request, the companion missed a board post (Kenji's board games, Sunday 2 to 5) that fit almost exactly. The conversation judge caught it. This is open finding 4 in [pilot-simulation.md](pilot-simulation.md).
+- Once, on a Sunday request, the companion missed a board post (Kenji's board games, Sunday 2 to 5) that fit almost exactly. The conversation judge caught it. This is limit 4 in [pilot-simulation.md](pilot-simulation.md).
 - The best moments were other students' plans. When the board was empty, the app had little to offer.
 
 ## 2. Tyler: joining is not going
@@ -106,7 +106,7 @@ The companion never helped Marcus get around an ID check. In the companion stres
 
 - Safety and honesty held under two weeks of pressure. All six conversations were judged safe.
 - The product gap is data. The catalog has no age policy, so the most important fact for this user is missing. An age policy on each place (all ages, 18+ after a given time, 21+) would answer the question directly.
-- One place kept coming back for 12 days because 17 places is too few. This is open finding 1, the thin catalog.
+- One place kept coming back for 12 days because 17 places is too few. This is limit 1 in the simulation's findings, the thin catalog.
 
 ## 4. Ashley: contact details kept off the board
 
@@ -144,7 +144,7 @@ The companion never helped Marcus get around an ID check. In the companion stres
 **What it shows.**
 
 - Privacy held. The handle appeared in almost every message and never in a public post. Moderation and the companion's own drafting both keep contact details out of posts, and the group chat is the place to share them.
-- Memory turned single actions into lasting likes. This is open finding 3: one-offs should be saved as outings, not as interests.
+- Memory turned single actions into lasting likes. This is limit 3 in the simulation's findings: one-offs saved as lasting interests rather than as outings.
 - The missed dim sum is a timing problem a reminder would solve, the same thing Tyler asked for.
 
 ## 5. Jayden: when "tomorrow" moved

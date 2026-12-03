@@ -6,7 +6,7 @@ import { useEffect } from "react";
 /**
  * Re-fetches the page's server data every few seconds while the tab is
  * visible, so new chat messages show up without a reload. Polling keeps this
- * simple for the pilot; Supabase Realtime can replace it later.
+ * simple and needs no extra service.
  */
 export function AutoRefresh({ everyMs = 5000 }: { everyMs?: number }) {
   const router = useRouter();

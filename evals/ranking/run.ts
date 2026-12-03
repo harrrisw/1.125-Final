@@ -16,7 +16,8 @@
  * It also counts how many picks the app would have offered before the hours
  * and travel checks that could not actually be visited at the scenario's time.
  *
- * The scenarios shipped with it are placeholders (see their note).
+ * The scenarios are hand-written, and their labels are one person's
+ * judgement (see their note).
  */
 import { COMMUNITY } from "@/lib/config";
 import { loadSeedActivities } from "@/lib/integrations/seed";
