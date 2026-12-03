@@ -8,8 +8,7 @@ import { USER_AGENT } from "@/lib/web/agent";
  * Places from OpenStreetMap through the Overpass API: museums, galleries,
  * cinemas, bookshops, cafés, parks, climbing gyms and the like across the
  * community's area. No key is needed. One query per run, sent to the first
- * public Overpass server that answers (OVERPASS_URL first when set); one
- * query a day is well within each server's fair-use policy.
+ * public Overpass server that answers (OVERPASS_URL first when set).
  *
  * OpenStreetMap data is © OpenStreetMap contributors, under the Open Database
  * License; every card and Explore row that shows one of these places credits
@@ -21,17 +20,17 @@ import { USER_AGENT } from "@/lib/web/agent";
  * offered at an hour it is shut; parks without hours are daylight-only.
  */
 
-/** Public Overpass API instances, as listed on wiki.openstreetmap.org/wiki/Overpass_API. */
+/** Public instances that permit app use, listed on wiki.openstreetmap.org/wiki/Overpass_API. */
 const SERVERS = [
-  "https://overpass-api.de/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
+  "https://maps.vk.com/osm/tools/overpass/api/interpreter",
+  // kumi.systems is the former name of Private.coffee, not an independent fallback.
   "https://overpass.private.coffee/api/interpreter",
-  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
 ];
 /** The whole step stays within this, so the daily job has time left for the other sources. */
 const OVERPASS_BUDGET_MS = 180_000;
-/** A little over the query's own [timeout:90]. */
-const PER_SERVER_MS = 100_000;
+const QUERY_TIMEOUT_SECONDS = 45;
+/** Leave time for the configured server and both independent public fallbacks. */
+const PER_SERVER_MS = (QUERY_TIMEOUT_SECONDS + 10) * 1_000;
 
 /** How much a place has to show before it is kept. */
 type Keep =
@@ -116,7 +115,7 @@ export function buildQuery(radiusKm = COMMUNITY.radiusKm): string {
   const dLng = radiusKm / (111 * Math.cos((lat * Math.PI) / 180));
   const box = [lat - dLat, lng - dLng, lat + dLat, lng + dLng].map((v) => v.toFixed(4)).join(",");
   const lines = KINDS.flatMap((k) => k.filters.map((f) => `  nwr${f}["name"];`));
-  return `[out:json][timeout:90][bbox:${box}];\n(\n${lines.join("\n")}\n);\nout tags center;`;
+  return `[out:json][timeout:${QUERY_TIMEOUT_SECONDS}][bbox:${box}];\n(\n${lines.join("\n")}\n);\nout tags center;`;
 }
 
 /** Inside the community's circle (the query asks for the box around it). */
@@ -299,7 +298,11 @@ async function runQuery(query: string, budgetMs = OVERPASS_BUDGET_MS): Promise<O
       failures.push("out of time");
       break;
     }
+    let host = "configured endpoint";
     try {
+      const url = new URL(server);
+      if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("Expected an HTTP(S) Overpass URL");
+      host = url.host;
       const res = await fetch(server, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": USER_AGENT },
@@ -307,13 +310,17 @@ async function runQuery(query: string, budgetMs = OVERPASS_BUDGET_MS): Promise<O
         signal: AbortSignal.timeout(Math.min(PER_SERVER_MS, left)),
       });
       if (!res.ok) {
-        failures.push(`${new URL(server).host}: ${res.status}`);
+        failures.push(`${host}: ${res.status}`);
         continue;
       }
-      const json = (await res.json()) as { elements?: OsmElement[] };
-      return json.elements ?? [];
+      const json = (await res.json()) as { elements?: OsmElement[]; remark?: string } | null;
+      // Overpass can return HTTP 200 with an error and an empty or partial
+      // elements array. Do not treat that as a completed catalog refresh.
+      if (json?.remark) throw new Error(json.remark);
+      if (!Array.isArray(json?.elements)) throw new Error("Invalid Overpass response: missing elements array");
+      return json.elements;
     } catch (err) {
-      failures.push(`${new URL(server).host}: ${err instanceof Error ? err.message : String(err)}`);
+      failures.push(`${host}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   throw new Error(`No Overpass server answered (${failures.join("; ")})`);

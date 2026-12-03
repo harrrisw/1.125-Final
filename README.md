@@ -21,7 +21,7 @@ You tell the companion how you feel and how long you have. It finds something yo
 
 ## Install and run
 
-You need Node.js 22 or newer, a [Supabase](https://supabase.com) project and a Claude API key.
+Use Node.js 22 LTS (22.9 or newer), a [Supabase](https://supabase.com) project and a Claude API key.
 
 1. **Install.**
 
@@ -50,12 +50,24 @@ You need Node.js 22 or newer, a [Supabase](https://supabase.com) project and a C
    npm run dev
    ```
 
+To check OpenStreetMap independently, run `npm run ingest -- --dry-run --only=osm`.
+This needs no API key or `.env.local` and writes nothing to the database. A successful
+run prints `osm: <count>`. The importer tries `OVERPASS_URL` first when set, then the
+current VK Maps and Private.coffee endpoints, with a 55-second limit per server and
+a three-minute limit overall. A failed server or an Overpass error inside an HTTP 200
+response triggers the next server. If all fail, the command exits with code 1 and lists
+the failures. Check that `OFFHOURS_OSM` is not `off` if the source is skipped.
+
+After a successful check, run `npm run ingest -- --only=osm` with the Supabase settings
+in `.env.local` to populate the catalog. The daily refresh also reports HTTP 503 and
+`ok: false` if any enabled source fails, while keeping the full per-source report.
+
 **Deploy to Vercel.** Import the repository at [vercel.com](https://vercel.com), keep the detected Next.js settings, and add the same environment variables as `.env.local` (`CRON_SECRET`, any long random string, switches on the two daily jobs in `vercel.json`: expiring stale drafts and refreshing the catalog). In Supabase, set the Site URL to the Vercel address and add `https://<that address>/auth/confirm` to the redirect URLs.
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev` | Start the app at http://localhost:3000 |
-| `npm test` | 321 unit, database and route tests (no network, no keys) |
+| `npm test` | 334 unit, database and route tests (no network, no keys) |
 | `npm run typecheck`, `npm run lint`, `npm run build` | Type check, ESLint, production build |
 | `npm run seed` | Load `data/seed-activities.json` into the database |
 | `npm run ingest` | Refresh the catalog from every source that is on; `-- --dry-run` counts without writing, `-- --only=osm,campus` picks sources |
@@ -142,7 +154,7 @@ erDiagram
 
 `users` is Supabase's `auth.users`; deleting an account removes its rows.
 
-**Testing.** Six layers, fastest first. Unit, database and route tests (321 in about three seconds, with no keys) run with `npm test`, against every migration in an in-process Postgres (PGlite) as separate signed-in accounts. Above them: model evals judged by Claude (the companion on 19 hard scenarios, the outing judge on 58 synthetic trips), a simulated pilot with 26 generated students in place of real participants, and runs on the live site. [docs/verification.md](docs/verification.md) has every result and what it changed; [docs/pilot-simulation.md](docs/pilot-simulation.md) and [docs/case-studies.md](docs/case-studies.md) cover the simulated pilot; [docs/pilot.md](docs/pilot.md) defines each pilot measure.
+**Testing.** Six layers, fastest first. Unit, database and route tests (334, with no keys) run with `npm test`, against every migration in an in-process Postgres (PGlite) as separate signed-in accounts. Above them: model evals judged by Claude (the companion on 19 hard scenarios, the outing judge on 58 synthetic trips), a simulated pilot with 26 generated students in place of real participants, and runs on the live site. [docs/verification.md](docs/verification.md) has every result and what it changed; [docs/pilot-simulation.md](docs/pilot-simulation.md) and [docs/case-studies.md](docs/case-studies.md) cover the simulated pilot; [docs/pilot.md](docs/pilot.md) defines each pilot measure.
 
 | Path | What lives there |
 | --- | --- |

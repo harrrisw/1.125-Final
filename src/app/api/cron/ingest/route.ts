@@ -1,6 +1,6 @@
 import { rejectUnlessCron } from "@/lib/cron";
 import { createAdminClient } from "@/lib/db/admin";
-import { ingestAll } from "@/lib/integrations/catalog";
+import { hasIngestFailures, ingestAll } from "@/lib/integrations/catalog";
 
 export const maxDuration = 300;
 
@@ -14,5 +14,6 @@ export async function GET(request: Request) {
   if (rejected) return rejected;
 
   const report = await ingestAll(createAdminClient());
-  return Response.json({ ok: true, report });
+  const ok = !hasIngestFailures(report);
+  return Response.json({ ok, report }, { status: ok ? 200 : 503 });
 }

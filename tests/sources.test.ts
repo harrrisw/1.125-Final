@@ -325,6 +325,7 @@ describe("campus calendars, fetched", () => {
 
 describe("OpenStreetMap, fetched", () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
@@ -344,13 +345,85 @@ describe("OpenStreetMap, fetched", () => {
       }),
     );
     const places = await osmSource.fetch();
-    expect(asked).toEqual(["overpass.example.org", "overpass-api.de", "overpass.kumi.systems"]);
+    expect(asked).toEqual(["overpass.example.org", "maps.vk.com", "overpass.private.coffee"]);
     expect(places.map((p) => p.title)).toEqual(["Brattle Theatre"]);
   });
 
   it("says which servers failed when none answers", async () => {
     vi.stubEnv("OVERPASS_URL", "");
     vi.stubGlobal("fetch", vi.fn(async () => new Response("no", { status: 406 })));
-    await expect(osmSource.fetch()).rejects.toThrow(/^No Overpass server answered \(overpass-api\.de: 406; .*maps\.mail\.ru: 406\)$/);
+    await expect(osmSource.fetch()).rejects.toThrow(/^No Overpass server answered \(maps\.vk\.com: 406; overpass\.private\.coffee: 406\)$/);
+  });
+
+  it.each([
+    { elements: [] },
+    { elements: [{ type: "node", id: 9, lat: 42.3736, lon: -71.119, tags: { amenity: "cinema", name: "Partial Cinema" } }] },
+  ])(
+    "retries a server-side timeout even when HTTP 200 contains partial places ($elements)",
+    async ({ elements }) => {
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(Response.json({ elements, remark: "runtime error: Query timed out" }))
+        .mockResolvedValueOnce(Response.json({ elements: [element({ amenity: "cinema", name: "Complete Cinema" })] }));
+      vi.stubGlobal("fetch", fetch);
+      expect((await osmSource.fetch()).map((p) => p.title)).toEqual(["Complete Cinema"]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([{}, { elements: null }, { elements: {} }, null])(
+    "retries an invalid response instead of reporting an empty catalog (%j)",
+    async (payload) => {
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(Response.json(payload))
+        .mockResolvedValueOnce(Response.json({ elements: [element({ amenity: "cinema", name: "Valid Cinema" })] }));
+      vi.stubGlobal("fetch", fetch);
+      expect((await osmSource.fetch()).map((p) => p.title)).toEqual(["Valid Cinema"]);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("reports runtime errors when every server returns HTTP 200 with an error", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ elements: [], remark: "runtime error: out of memory" })));
+    await expect(osmSource.fetch()).rejects.toThrow(/No Overpass server answered .*out of memory/);
+  });
+
+  it("accepts a genuinely empty result without asking more servers", async () => {
+    const fetch = vi.fn(async () => Response.json({ elements: [] }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await osmSource.fetch()).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back when the configured URL is malformed", async () => {
+    vi.stubEnv("OVERPASS_URL", "not a URL");
+    const fetch = vi.fn(async () => Response.json({ elements: [] }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await osmSource.fetch()).toEqual([]);
+    expect(fetch).toHaveBeenCalledWith("https://maps.vk.com/osm/tools/overpass/api/interpreter", expect.any(Object));
+  });
+
+  it("leaves time for every distinct server when earlier requests time out", async () => {
+    vi.stubEnv("OVERPASS_URL", "https://overpass.example.org/api/interpreter");
+    let now = 0;
+    const timeouts: number[] = [];
+    const queryTimeouts: number[] = [];
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      timeouts.push(ms);
+      return new AbortController().signal;
+    });
+    const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const query = new URLSearchParams(String(init?.body)).get("data")!;
+      queryTimeouts.push(Number(/\[timeout:(\d+)\]/.exec(query)![1]) * 1_000);
+      now += timeouts.at(-1)!;
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(osmSource.fetch()).rejects.toThrow(/No Overpass server answered/);
+    expect(fetch.mock.calls.map(([url]) => new URL(url).host)).toEqual([
+      "overpass.example.org", "maps.vk.com", "overpass.private.coffee",
+    ]);
+    queryTimeouts.forEach((timeout, i) => expect(timeout).toBeLessThan(timeouts[i]));
+    expect(now).toBeLessThanOrEqual(180_000);
   });
 });

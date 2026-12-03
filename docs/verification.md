@@ -199,6 +199,34 @@ First build and checks (2026-11-16):
 
 - First refresh of the live catalog (2026-12-03), after migration 0007 was checked live (the focused search answers, the deployed code's older call still works, and the source rule takes `osm` and `campus` and refuses anything else). It wrote 154 campus events. Reading them through found 16 that should not be offered: 13 MIT athletics listings that all start at 1:00 AM, some repeated over three dates, so the time is a placeholder; a talk listed at 5:30 AM, in another time zone; and two MBA admissions coffee chats. The campus source now skips events that start between midnight and 6 AM and events for applicants (`tests/sources.test.ts`), and the 16 rows were marked closed, so they stay in the catalog but are never offered. 138 campus events are on offer.
 
+## OpenStreetMap ingestion repair
+
+- Reproduced the original importer failing: `overpass-api.de` returned HTTP 406,
+  then `overpass.kumi.systems` and `overpass.private.coffee` used the entire
+  180-second budget. The final mirror was never reached. Kumi and Private.coffee
+  are the same service, and the current VK Maps endpoint uses `maps.vk.com`
+  ([public instance directory](https://wiki.openstreetmap.org/wiki/Overpass_API#Public_Overpass_API_instances)).
+- The importer now tries VK Maps and Private.coffee, after `OVERPASS_URL` if
+  configured. A query has a 45-second server timeout and a 55-second request
+  timeout, allowing all three distinct endpoints within the existing budget.
+- HTTP 200 responses with an Overpass `remark` error or no elements array now
+  trigger fallback. A malformed configured URL no longer breaks fallback.
+  A failed source produces HTTP 503 and `ok: false` from the cron endpoint,
+  preserving its per-source report and existing authorization guard.
+- `npm run ingest -- --dry-run --only=osm` now works without `.env.local` or
+  credentials. The final live run, with no endpoint override, returned **646
+  places** and exit code 0. A captured successful response contained 2,737 OSM
+  elements, including 1,213 nodes; all had coordinates. This also confirmed
+  that the existing `out tags center` output mode is valid and should stay.
+- Validation: all **334 tests** pass, including 13 additional source and cron
+  regressions. Type checking and lint pass. The production build passes on
+  Node **22.23.5**. The local Node 26.13.1 runtime failed in Turbopack's CSS
+  worker, so the setup instructions recommend Node 22 LTS.
+- These were local checks and public API reads. No production database was
+  written and no deployment was made. Public Overpass endpoints can still
+  return transient errors; the importer now reaches its independent fallback
+  and reports unsuccessful refreshes correctly.
+
 ## Potential improvements
 
 - **A real pilot with students.** The measures, the report and the outing judge are built and tested ([pilot.md](pilot.md)); a real cohort would show how students actually use it.

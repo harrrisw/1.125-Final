@@ -41,6 +41,11 @@ export interface IngestOptions {
 
 export type IngestReport = Record<string, number | string>;
 
+/** CLI and cron must agree on whether a refresh actually succeeded. */
+export function hasIngestFailures(report: IngestReport): boolean {
+  return Object.values(report).some((result) => typeof result === "string" && result.startsWith("failed:"));
+}
+
 /** Refreshes the catalog from every enabled source. Service role only. */
 export async function ingestAll(adminDb: SupabaseClient | null, options: IngestOptions = {}): Promise<IngestReport> {
   const report: IngestReport = {};

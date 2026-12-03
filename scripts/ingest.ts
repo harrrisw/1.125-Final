@@ -7,7 +7,7 @@
  * Writing needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local.
  */
 import { createAdminClient } from "@/lib/db/admin";
-import { ingestAll } from "@/lib/integrations/catalog";
+import { hasIngestFailures, ingestAll } from "@/lib/integrations/catalog";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -17,7 +17,7 @@ async function main() {
   const report = await ingestAll(dryRun ? null : createAdminClient(), { dryRun, only });
   console.log(dryRun ? "Dry run, nothing written:" : "Catalog refreshed:");
   for (const [source, result] of Object.entries(report)) console.log(`  ${source}: ${result}`);
-  if (Object.values(report).some((r) => typeof r === "string" && r.startsWith("failed"))) process.exitCode = 1;
+  if (hasIngestFailures(report)) process.exitCode = 1;
 }
 
 main().catch((err) => {

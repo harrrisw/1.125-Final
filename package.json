@@ -10,7 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "seed": "tsx --env-file=.env.local scripts/seed.ts",
-    "ingest": "tsx --env-file=.env.local scripts/ingest.ts",
+    "ingest": "tsx --env-file-if-exists=.env.local scripts/ingest.ts",
     "check:llm": "tsx --env-file=.env.local scripts/check-llm.ts",
     "set-password": "tsx --env-file=.env.local scripts/set-password.ts",
     "eval:ranking": "tsx evals/ranking/run.ts",
